@@ -12,7 +12,7 @@ if (-not (Test-Path -LiteralPath $qrLibrary -PathType Leaf)) {
     }
 }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
-& $compiler /nologo /target:winexe /optimize+ "/out:$output\FarmInventory.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Data.dll /reference:System.Security.dll "/reference:$qrLibrary" "$PSScriptRoot\Inventory.cs" "$PSScriptRoot\MobilePairing.cs" "$PSScriptRoot\Mobile\Shared\PairingProfile.cs"
+& $compiler /nologo /target:winexe /optimize+ "/out:$output\FarmInventory.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Data.dll /reference:System.Security.dll /reference:System.Net.Http.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Runtime.Serialization.dll "/reference:$qrLibrary" "$PSScriptRoot\Inventory.cs" "$PSScriptRoot\MobilePairing.cs" "$PSScriptRoot\WindowsUpdates.cs" "$PSScriptRoot\Mobile\Shared\PairingProfile.cs" "$PSScriptRoot\Mobile\Shared\ReleaseUpdates.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
 Copy-Item -LiteralPath @("$PSScriptRoot\Setup.ps1", "$PSScriptRoot\Setup.cmd", "$PSScriptRoot\Database.sql") -Destination $output -Force
 Copy-Item -LiteralPath "$PSScriptRoot\docs\windows.md" -Destination "$output\README.md" -Force

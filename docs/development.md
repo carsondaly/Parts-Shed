@@ -18,3 +18,7 @@ SQL Server is the shared inventory. Android syncs a read-only SQLite snapshot fo
 - For catalog or stock changes, check that Windows and Android see the same balance after a sync. For Android changes, also check lookup in airplane mode. Camera scanning and printing need an Android device or a suitable emulator to verify.
 
 iPhone has project scaffolding and still needs build and device validation. A standalone mobile inventory with backup and restore is planned.
+
+## Release conventions
+
+Keep the Windows assembly version and Android display version aligned with the GitHub tag **vMAJOR.MINOR.PATCH**, and increment Android's application version code. Upload the setup zip as **Parts-Shed-Windows-Setup.zip** and the signed APKs as **Parts-Shed-Android-arm64.apk** and **Parts-Shed-Android-x64.apk**. The apps check the latest published, stable release. Include all three assets before making a release available to the updater.

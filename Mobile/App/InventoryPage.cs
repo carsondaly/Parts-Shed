@@ -26,7 +26,7 @@ public sealed partial class InventoryPage : ContentPage
     public InventoryPage(MobileInventory inventory)
     {
         this.inventory = inventory;
-        Title = "Farm Parts Inventory";
+        Title = "Parts Shed";
         BackgroundColor = Paper;
         SafeAreaEdges = SafeAreaEdges.All;
         NavigationPage.SetHasNavigationBar(this, false);
@@ -117,6 +117,9 @@ public sealed partial class InventoryPage : ContentPage
             if (await inventory.ProfileAsync() is not null) await SyncAsync();
         }
         catch (Exception error) { status.Text = error.Message; }
+#if ANDROID && !PARTS_SHED_STORE
+        await CheckForMobileUpdateAsync(this, false);
+#endif
     }
 
     protected override void OnDisappearing()
@@ -209,6 +212,11 @@ public sealed partial class InventoryPage : ContentPage
             var save = PrimaryButton("Save and sync");
             var scan = SecondaryButton("Scan pairing QR");
             var page = FormPage("Settings", scan, Field("Server address", address), Field("Access key", key), save, message);
+#if ANDROID && !PARTS_SHED_STORE
+            var update = SecondaryButton("Check GitHub for updates");
+            update.Clicked += async (_, _) => await CheckForMobileUpdateAsync(page, true);
+            ((VerticalStackLayout)((ScrollView)page.Content).Content).Children.Add(update);
+#endif
             scan.Clicked += async (_, _) =>
             {
                 if (await ScanAsync(page) is not string code) return;
@@ -326,5 +334,5 @@ public sealed partial class InventoryPage : ContentPage
         return new ContentPage { Title = title, SafeAreaEdges = SafeAreaEdges.All,
             BackgroundColor = Paper, Content = new ScrollView { Content = body } };
     }
-    static Task ErrorAsync(Page owner, Exception error) => owner.DisplayAlertAsync("Farm Parts Inventory", error.Message, "OK");
+    static Task ErrorAsync(Page owner, Exception error) => owner.DisplayAlertAsync("Parts Shed", error.Message, "OK");
 }

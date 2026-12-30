@@ -13,7 +13,7 @@ if ($WaitForProcessId) {
     $runningApp = Get-Process -Id $WaitForProcessId -ErrorAction SilentlyContinue
     if ($runningApp -and -not $runningApp.WaitForExit(15000)) {
         Add-Type -AssemblyName System.Windows.Forms
-        [void][Windows.Forms.MessageBox]::Show('Close Farm Parts Inventory, then run Setup again.', 'Farm Parts Inventory Setup')
+        [void][Windows.Forms.MessageBox]::Show('Close Parts Shed, then run Setup again.', 'Parts Shed Setup')
         return
     }
     if ($env:FARM_INVENTORY_UPDATE_MODE -in @('Primary', 'Viewer')) { $initialMode = $env:FARM_INVENTORY_UPDATE_MODE }
@@ -58,10 +58,15 @@ function Install-Inventory([string] $installMode, [string] $instance) {
     if (-not $SkipShortcut) {
         $programs = [Environment]::GetFolderPath('Programs')
         $shell = New-Object -ComObject WScript.Shell
-        $shortcut = $shell.CreateShortcut((Join-Path $programs 'Farm Parts Inventory.lnk'))
+        $shortcut = $shell.CreateShortcut((Join-Path $programs 'Parts Shed.lnk'))
         $shortcut.TargetPath = Join-Path $installedPath 'FarmInventory.exe'
         $shortcut.WorkingDirectory = $installedPath
         $shortcut.Save()
+        $previousPath = Join-Path $programs 'Farm Parts Inventory.lnk'
+        if (Test-Path -LiteralPath $previousPath -PathType Leaf) {
+            $previous = $shell.CreateShortcut($previousPath)
+            if ($previous.TargetPath -eq $shortcut.TargetPath) { Remove-Item -LiteralPath $previousPath }
+        }
     }
 }
 
@@ -72,7 +77,7 @@ if ($Mode) {
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $form = New-Object Windows.Forms.Form
-$form.Text = 'Farm Parts Inventory Setup'
+$form.Text = 'Parts Shed Setup'
 $form.ClientSize = New-Object Drawing.Size(530, 260)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
@@ -125,7 +130,7 @@ $install.Add_Click({
     try {
         $installMode = if ($primary.Checked) { 'Primary' } else { 'Viewer' }
         Install-Inventory $installMode $serverInput.Text.Trim()
-        [void][Windows.Forms.MessageBox]::Show($form, 'Open Farm Parts Inventory from the Start menu.', $form.Text)
+        [void][Windows.Forms.MessageBox]::Show($form, 'Open Parts Shed from the Start menu.', $form.Text)
         $form.Close()
     } catch {
         [void][Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, $form.Text, 'OK', 'Error')

@@ -8,10 +8,12 @@
     <SingleProject>true</SingleProject>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <ApplicationTitle>Farm Parts Inventory</ApplicationTitle>
+    <ApplicationTitle>Parts Shed</ApplicationTitle>
     <ApplicationId>com.farmparts.inventory</ApplicationId>
-    <ApplicationDisplayVersion>0.2.0</ApplicationDisplayVersion>
-    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>1.4.0</ApplicationDisplayVersion>
+    <ApplicationVersion>3</ApplicationVersion>
+    <PartsShedDistributionChannel Condition="'$(PartsShedDistributionChannel)' == ''">github</PartsShedDistributionChannel>
+    <DefineConstants Condition="'$(PartsShedDistributionChannel)' == 'store'">$(DefineConstants);PARTS_SHED_STORE</DefineConstants>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
     <EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</EmbedAssembliesIntoApk>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
@@ -20,6 +22,7 @@
   <ItemGroup>
     <Compile Include="../Shared/InventorySnapshot.cs" Link="Shared/InventorySnapshot.cs" />
     <Compile Include="../Shared/PairingProfile.cs" Link="Shared/PairingProfile.cs" />
+    <Compile Include="../Shared/ReleaseUpdates.cs" Link="Shared/ReleaseUpdates.cs" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
     <PackageReference Include="ZXing.Net.Maui.Controls" Version="0.10.4" />
     <PackageReference Include="sqlite-net-base" Version="1.9.172" />

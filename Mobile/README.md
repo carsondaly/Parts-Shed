@@ -1,4 +1,4 @@
-# Farm Parts Inventory for Android
+# Parts Shed for Android
 
 The Android app uses the Windows inventory through the Farm Inventory API. Install the current Primary desktop bundle first to update the database and the Windows catalog screens.
 
@@ -42,6 +42,12 @@ For a command-line-only installation, use the .NET 10 SDK from the **Mobile** di
 Run the API on the primary Windows computer over HTTPS, using a certificate whose hostname or IP matches the server address and whose issuer the phone trusts. Configure the Kestrel HTTPS endpoint and its certificate, set **Inventory__AccessKey**, and optionally set a separate **Inventory__EditKey**. A phone with the editor key can submit changes. The API service's Windows account needs the SQL **InventoryViewer** role for lookup, or **InventoryEditor** if server editing is enabled.
 
 Allow the API's HTTPS port on the private LAN and enter its address in the mobile app, for example **https://inventory.example.com:5443**. The phone connects to the API port. The API uses Windows authentication to connect to SQL Server. The emulator's plain HTTP option is restricted to loopback development and is unavailable in an Android release build.
+
+## GitHub APKs and updates
+
+Use **Parts-Shed-Android-arm64.apk** on a 64-bit ARM phone or **Parts-Shed-Android-x64.apk** in an x64 emulator. The current GitHub APKs are signed testing builds. They check the latest GitHub release when opened and from **Settings → Check GitHub for updates**. If you accept an update, the app opens the matching APK download and Android handles installation.
+
+For future store distribution, build Android with **-p:PartsShedDistributionChannel=store** to omit the GitHub update check. Store distribution will use the store's update mechanism. GitHub APKs use the existing testing signing key so they can update earlier testing builds. Android requires matching signing identities for an in-place update.
 
 ## Future targets
 

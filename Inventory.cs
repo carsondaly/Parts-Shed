@@ -14,7 +14,10 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Windows.Forms;
 
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyTitle("Parts Shed")]
+[assembly: AssemblyProduct("Parts Shed")]
 
 sealed class Store
 {
@@ -187,7 +190,7 @@ sealed partial class Inventory : Form
         this.server = server;
         this.viewer = viewer;
         this.preferences = preferences;
-        Text = "Farm Parts Inventory";
+        Text = "Parts Shed";
         Font = new Font("Segoe UI", 10);
         MinimumSize = new Size(820, 470);
         Size = new Size(1200, 700);
@@ -242,7 +245,10 @@ sealed partial class Inventory : Form
         equipment.CellDoubleClick += delegate(object sender, DataGridViewCellEventArgs args) {
             if (args.RowIndex >= 0 && !viewer) Run(() => EditEquipment(Selected(equipment)));
         };
-        Shown += delegate { Run(RefreshData); };
+        Shown += async delegate {
+            Run(RefreshData);
+            if (await CheckForWindowsUpdate(this, false)) Close();
+        };
     }
 
     static Label Caption(string text)
@@ -389,9 +395,18 @@ sealed partial class Inventory : Form
             string bundle = null;
             var package = new Label { Text = "No update bundle selected.", AutoSize = true, MaximumSize = new Size(575, 0) };
             var choose = new Button { Text = "Choose update folder…", AutoSize = true };
+            var checkOnline = new Button { Text = "Check GitHub for updates", AutoSize = true };
             var install = new Button { Text = "Open update setup", AutoSize = true, Enabled = false };
+            checkOnline.Click += async delegate {
+                checkOnline.Enabled = false;
+                try
+                {
+                    if (await CheckForWindowsUpdate(dialog, true)) dialog.DialogResult = DialogResult.Retry;
+                }
+                finally { if (!checkOnline.IsDisposed) checkOnline.Enabled = true; }
+            };
             choose.Click += delegate {
-                using (var folder = new FolderBrowserDialog { Description = "Select the Farm Parts Inventory setup folder.", ShowNewFolderButton = false })
+                using (var folder = new FolderBrowserDialog { Description = "Select the Parts Shed setup folder.", ShowNewFolderButton = false })
                 {
                     if (folder.ShowDialog(dialog) != DialogResult.OK) return;
                     bundle = null;
@@ -407,7 +422,7 @@ sealed partial class Inventory : Form
                 }
             };
             install.Click += delegate {
-                if (MessageBox.Show(dialog, "Farm Parts Inventory will close and open the selected setup bundle. Continue?",
+                if (MessageBox.Show(dialog, "Parts Shed will close and open the selected setup bundle. Continue?",
                     "Install update", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
                 try
                 {
@@ -418,7 +433,8 @@ sealed partial class Inventory : Form
             };
             updatePanel.Controls.AddRange(new Control[] {
                 Caption("Installed version " + version.ToString(3)),
-                Caption("Open a Farm Parts Inventory setup bundle to install an update or reinstall this version."),
+                SettingsButtons(checkOnline),
+                Caption("Open a Parts Shed setup bundle to install an update or reinstall this version."),
                 SettingsButtons(choose, install), package
             });
             if (dialog.ShowDialog(this) == DialogResult.Retry) Close();
@@ -453,11 +469,11 @@ sealed partial class Inventory : Form
 
     static Version ReadUpdateVersion(string directory)
     {
-        foreach (string item in new[] { "FarmInventory.exe", "Setup.ps1", "Database.sql" })
+        foreach (string item in WindowsBundleFiles)
             if (!File.Exists(Path.Combine(directory, item)))
-                throw new InvalidOperationException("Select the complete setup folder containing FarmInventory.exe, Setup.ps1, and Database.sql.");
+                throw new InvalidOperationException("Select the complete Parts Shed setup folder.");
         var assembly = AssemblyName.GetAssemblyName(Path.Combine(directory, "FarmInventory.exe"));
-        if (assembly.Name != "FarmInventory") throw new InvalidOperationException("This bundle does not contain Farm Parts Inventory.");
+        if (assembly.Name != "FarmInventory") throw new InvalidOperationException("This bundle does not contain Parts Shed.");
         return assembly.Version;
     }
 
@@ -702,7 +718,7 @@ sealed partial class Inventory : Form
 
     static PrintDocument CreateReportDocument(string title, DataTable data)
     {
-        var document = new PrintDocument { DocumentName = "Farm Parts Inventory — " + title };
+        var document = new PrintDocument { DocumentName = "Parts Shed — " + title };
         document.DefaultPageSettings.Landscape = true;
         var headers = data.Columns.Cast<DataColumn>().Select(column => column.ColumnName).ToArray();
         var rows = data.DefaultView.Cast<DataRowView>().Select(row => row.Row.ItemArray.Select(value => Convert.ToString(value)).ToArray()).ToArray();
@@ -1056,11 +1072,11 @@ sealed partial class Inventory : Form
         {
             string[] settings = File.ReadAllLines(SettingsPath);
             if (settings.Length != 2 || (settings[0] != "Primary" && settings[0] != "Viewer") || string.IsNullOrWhiteSpace(settings[1]))
-                throw new InvalidOperationException("Run Farm Parts Inventory Setup to configure this installation.");
+                throw new InvalidOperationException("Run Parts Shed Setup to configure this installation.");
             string preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "FarmPartsInventory", "toolbar-" + settings[0] + ".txt");
             Application.Run(new Inventory(settings[1], settings[0] == "Viewer", preferences));
         }
-        catch (Exception error) { MessageBox.Show(error.Message, "Farm Parts Inventory", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        catch (Exception error) { MessageBox.Show(error.Message, "Parts Shed", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 }

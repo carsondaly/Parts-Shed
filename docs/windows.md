@@ -1,12 +1,12 @@
 # Windows setup and daily use
 
-Parts Shed uses a Windows WinForms app backed by SQL Server Express with Windows authentication. Current builds display the name Farm Parts Inventory.
+Parts Shed uses a Windows WinForms app backed by SQL Server Express with Windows authentication.
 
 ## Install
 
-1. Install the .NET 10 SDK, then from the repository root run **powershell.exe -NoProfile -ExecutionPolicy Bypass -File Build.ps1**. The setup bundle is in **dist**.
+1. Download and extract **Parts-Shed-Windows-Setup.zip** from the latest GitHub release. To build the bundle from source, install the .NET 10 SDK and run **powershell.exe -NoProfile -ExecutionPolicy Bypass -File Build.ps1** from the repository root. The build writes the setup bundle to **dist**.
 2. On the main computer, install SQL Server Express with Database Engine Services and add the Windows account running setup as a SQL Server administrator during SQL Server installation.
-3. Open **dist\Setup.cmd** and choose **Primary**. The default **lpc:.\SQLEXPRESS** connects directly to the local instance. Setup initializes the FarmInventory database and adds a Start menu shortcut.
+3. Open **Setup.cmd** in the extracted bundle or **dist** folder and choose **Primary**. The default **lpc:.\SQLEXPRESS** connects directly to the local instance. Setup initializes the FarmInventory database and adds a Parts Shed Start menu shortcut.
 4. For a second computer, enable TCP/IP on the primary SQL Server instance, assign a fixed TCP port, restart the SQL Server service, and allow that port in Windows Firewall for the private LAN. Use a Windows account that the primary SQL Server can authenticate.
 5. Grant the second computer's account the **InventoryViewer** database role. Copy the full **dist** folder to the second computer, choose **Viewer** in Setup, and enter the primary computer's address and port, such as **tcp:FARM-OFFICE,51433**. The primary computer must be awake and reachable.
 
@@ -34,10 +34,10 @@ For operators who need to edit inventory on the primary computer, create their l
 
 Run the new **Setup.cmd** in **Primary** mode first. Setup adds any missing inventory fields and tables to the existing database. Then run the new setup bundle in **Viewer** mode on any second computer.
 
-From version 1.1 onward, you can also open **Settings → Updates**, select the folder containing a new setup bundle, and choose **Open update setup**. The app closes to release its executable and opens setup with the existing installation role and server address filled in. Apply shared database updates on the Primary before updating Viewers.
+Parts Shed checks the latest GitHub release when it opens. You can also use **Settings → Updates → Check GitHub for updates**. If you accept an update, the app verifies the downloaded installer against GitHub's SHA-256 checksum before opening setup with your current installation role and server address filled in. The same tab accepts an extracted setup bundle for a manual update. Apply shared database updates on the Primary before updating Viewers.
 
 ## Manage the server connection
 
 Open **Settings → Server connection** to test and save a SQL Server instance name or an address such as **tcp:192.168.1.50,51433**. The SQL Server TCP port and firewall must already be configured on the Primary for remote connections. The page lists this computer’s active IPv4 addresses. **Open Windows IP settings** opens Windows Settings, where you can select the connected Ethernet or Wi-Fi network and edit **IP assignment**.
 
-The Android app connects through a separate inventory API. See [the Android build and server guide](../Mobile/README.md).
+The Android app connects through a separate inventory API. See [the Android build and server guide](https://github.com/carsondaly/Parts-Shed/blob/main/Mobile/README.md).

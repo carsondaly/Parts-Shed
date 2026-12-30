@@ -14,4 +14,4 @@ Parts Shed tracks parts, filters, and equipment inventory for farms and equipmen
 - [Android build, server configuration, and QR pairing](Mobile/README.md)
 - [Project layout and development status](docs/development.md)
 
-Parts Shed is in early development. Current builds display **Farm Parts Inventory** in the app and Start menu.
+Download the Windows installer bundle and signed Android testing APKs from [GitHub Releases](https://github.com/carsondaly/Parts-Shed/releases/latest).

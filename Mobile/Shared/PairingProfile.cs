@@ -45,7 +45,7 @@ namespace FarmInventory.Shared
                         return new PairingProfile(Uri.UnescapeDataString(address), Uri.UnescapeDataString(key));
                 }
             }
-            throw new FormatException("Scan the QR code from Farm Parts Inventory desktop Settings.");
+            throw new FormatException("Scan the QR code from Parts Shed desktop Settings.");
         }
     }
 }
