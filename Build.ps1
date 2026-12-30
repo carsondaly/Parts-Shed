@@ -1,0 +1,20 @@
+$ErrorActionPreference = 'Stop'
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$output = Join-Path $PSScriptRoot 'dist'
+$packages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget\packages' }
+$qrLibrary = Join-Path $packages 'qrcoder\1.10.0\lib\net40\QRCoder.dll'
+if (-not (Test-Path -LiteralPath $qrLibrary -PathType Leaf)) {
+    $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
+    $dotnetPath = if ($dotnet) { $dotnet.Source } else { Join-Path $env:ProgramFiles 'dotnet\dotnet.exe' }
+    & $dotnetPath restore "$PSScriptRoot\BuildDependencies\DesktopPackages.csproj" --packages $packages --nologo
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $qrLibrary -PathType Leaf)) {
+        throw 'Could not restore the desktop QR code dependency.'
+    }
+}
+New-Item -ItemType Directory -Path $output -Force | Out-Null
+& $compiler /nologo /target:winexe /optimize+ "/out:$output\FarmInventory.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Data.dll /reference:System.Security.dll "/reference:$qrLibrary" "$PSScriptRoot\Inventory.cs" "$PSScriptRoot\MobilePairing.cs" "$PSScriptRoot\Mobile\Shared\PairingProfile.cs"
+if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
+Copy-Item -LiteralPath @("$PSScriptRoot\Setup.ps1", "$PSScriptRoot\Setup.cmd", "$PSScriptRoot\Database.sql") -Destination $output -Force
+Copy-Item -LiteralPath "$PSScriptRoot\docs\windows.md" -Destination "$output\README.md" -Force
+Copy-Item -LiteralPath $qrLibrary -Destination $output -Force
+Write-Output $output

@@ -1,0 +1,138 @@
+param(
+    [ValidateSet('Primary', 'Viewer')] [string] $Mode,
+    [string] $Server,
+    [string] $InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\FarmPartsInventory'),
+    [switch] $SkipShortcut,
+    [int] $WaitForProcessId
+)
+
+$ErrorActionPreference = 'Stop'
+$initialMode = 'Primary'
+$initialServer = 'lpc:.\SQLEXPRESS'
+if ($WaitForProcessId) {
+    $runningApp = Get-Process -Id $WaitForProcessId -ErrorAction SilentlyContinue
+    if ($runningApp -and -not $runningApp.WaitForExit(15000)) {
+        Add-Type -AssemblyName System.Windows.Forms
+        [void][Windows.Forms.MessageBox]::Show('Close Farm Parts Inventory, then run Setup again.', 'Farm Parts Inventory Setup')
+        return
+    }
+    if ($env:FARM_INVENTORY_UPDATE_MODE -in @('Primary', 'Viewer')) { $initialMode = $env:FARM_INVENTORY_UPDATE_MODE }
+    if ($env:FARM_INVENTORY_UPDATE_SERVER) { $initialServer = $env:FARM_INVENTORY_UPDATE_SERVER }
+    if ($env:FARM_INVENTORY_UPDATE_DIRECTORY) { $InstallDirectory = $env:FARM_INVENTORY_UPDATE_DIRECTORY }
+}
+
+function Install-Inventory([string] $installMode, [string] $instance) {
+    if ([string]::IsNullOrWhiteSpace($instance)) { throw 'Enter a SQL Server instance.' }
+    $source = Join-Path $PSScriptRoot 'FarmInventory.exe'
+    $qrLibrary = Join-Path $PSScriptRoot 'QRCoder.dll'
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf) -or -not (Test-Path -LiteralPath $qrLibrary -PathType Leaf)) {
+        throw 'Run Build.ps1, then open Setup.cmd in the dist folder.'
+    }
+    $options = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
+    $options['Data Source'] = $instance
+    $options['Initial Catalog'] = if ($installMode -eq 'Primary') { 'master' } else { 'FarmInventory' }
+    $options['Integrated Security'] = $true
+    $options['Connect Timeout'] = 5
+    $connection = New-Object System.Data.SqlClient.SqlConnection $options.ConnectionString
+    try {
+        $connection.Open()
+        $command = $connection.CreateCommand()
+        try {
+            if ($installMode -eq 'Primary') {
+                $schema = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Database.sql') -Raw
+                foreach ($batch in ($schema -split '(?im)^\s*GO\s*$')) {
+                    if ([string]::IsNullOrWhiteSpace($batch)) { continue }
+                    $command.CommandText = $batch
+                    [void]$command.ExecuteNonQuery()
+                }
+            }
+            $command.CommandText = 'SELECT TOP (0) Id, IsConsumable, Barcode, IsArchived FROM dbo.Part; SELECT TOP (0) Id, IsArchived FROM dbo.Equipment; SELECT TOP (0) PartId FROM dbo.Fitment; SELECT TOP (0) Id FROM dbo.Movement;'
+            [void]$command.ExecuteNonQuery()
+        } finally { $command.Dispose() }
+    } finally { $connection.Dispose() }
+
+    New-Item -ItemType Directory -Path $InstallDirectory -Force | Out-Null
+    Copy-Item -LiteralPath @($source, $qrLibrary) -Destination $InstallDirectory -Force
+    $installedPath = (Resolve-Path -LiteralPath $InstallDirectory).ProviderPath
+    [IO.File]::WriteAllLines((Join-Path $installedPath 'installation.txt'), [string[]]@($installMode, $instance))
+    if (-not $SkipShortcut) {
+        $programs = [Environment]::GetFolderPath('Programs')
+        $shell = New-Object -ComObject WScript.Shell
+        $shortcut = $shell.CreateShortcut((Join-Path $programs 'Farm Parts Inventory.lnk'))
+        $shortcut.TargetPath = Join-Path $installedPath 'FarmInventory.exe'
+        $shortcut.WorkingDirectory = $installedPath
+        $shortcut.Save()
+    }
+}
+
+if ($Mode) {
+    Install-Inventory $Mode $Server
+    return
+}
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$form = New-Object Windows.Forms.Form
+$form.Text = 'Farm Parts Inventory Setup'
+$form.ClientSize = New-Object Drawing.Size(530, 260)
+$form.StartPosition = 'CenterScreen'
+$form.FormBorderStyle = 'FixedDialog'
+$form.MaximizeBox = $false
+$form.Font = New-Object Drawing.Font('Segoe UI', 10)
+$layout = New-Object Windows.Forms.FlowLayoutPanel
+$layout.Dock = 'Fill'
+$layout.FlowDirection = 'TopDown'
+$layout.WrapContents = $false
+$layout.Padding = New-Object Windows.Forms.Padding(16)
+$form.Controls.Add($layout)
+
+$primary = New-Object Windows.Forms.RadioButton
+$primary.Text = 'Primary - Initialize the shared inventory database'
+$primary.AutoSize = $true
+$primary.Checked = $initialMode -eq 'Primary'
+$viewer = New-Object Windows.Forms.RadioButton
+$viewer.Text = 'Viewer - Connect to an existing inventory'
+$viewer.AutoSize = $true
+$viewer.Checked = $initialMode -eq 'Viewer'
+$label = New-Object Windows.Forms.Label
+$label.Text = 'SQL Server instance'
+$label.AutoSize = $true
+$label.Margin = New-Object Windows.Forms.Padding(3, 14, 3, 3)
+$serverInput = New-Object Windows.Forms.TextBox
+$serverInput.Width = 460
+$serverInput.Text = $initialServer
+$hint = New-Object Windows.Forms.Label
+$hint.Width = 460
+$hint.Height = 42
+$primaryHint = 'Install SQL Server Express first. Use a Windows account that can create the database.'
+$viewerHint = 'Enter the primary computer and instance, or its TCP address and port.'
+$hint.Text = if ($viewer.Checked) { $viewerHint } else { $primaryHint }
+$viewer.Add_CheckedChanged({
+    if ($viewer.Checked) {
+        $serverInput.Text = ''
+        $hint.Text = $viewerHint
+    } else {
+        $serverInput.Text = 'lpc:.\SQLEXPRESS'
+        $hint.Text = $primaryHint
+    }
+})
+$install = New-Object Windows.Forms.Button
+$install.Text = 'Install'
+$install.AutoSize = $true
+$form.AcceptButton = $install
+$install.Add_Click({
+    $form.UseWaitCursor = $true
+    $install.Enabled = $false
+    try {
+        $installMode = if ($primary.Checked) { 'Primary' } else { 'Viewer' }
+        Install-Inventory $installMode $serverInput.Text.Trim()
+        [void][Windows.Forms.MessageBox]::Show($form, 'Open Farm Parts Inventory from the Start menu.', $form.Text)
+        $form.Close()
+    } catch {
+        [void][Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, $form.Text, 'OK', 'Error')
+    } finally {
+        $form.UseWaitCursor = $false
+        $install.Enabled = $true
+    }
+})
+$layout.Controls.AddRange(@($primary, $viewer, $label, $serverInput, $hint, $install))
+[void]$form.ShowDialog()
