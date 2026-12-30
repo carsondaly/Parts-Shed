@@ -30,7 +30,8 @@ public sealed partial class InventoryPage
         layout.Add(new ScrollView { Content = body });
         layout.Add(footer, 0, 1);
         var page = new ContentPage { Title = outgoing ? "Use stock" : "Receive stock", SafeAreaEdges = SafeAreaEdges.All,
-            BackgroundColor = Paper, Content = layout };
+            BackgroundColor = Paper };
+        page.Content = SubPageFrame(page, layout);
 
         void Render()
         {

@@ -25,9 +25,5 @@ public sealed class InventoryApp : Application
     }
 
     protected override Window CreateWindow(IActivationState? activationState) =>
-        new(new NavigationPage(page)
-        {
-            BarBackgroundColor = Color.FromArgb("#0F4433"),
-            BarTextColor = Colors.White
-        });
+        new(new NavigationPage(page));
 }

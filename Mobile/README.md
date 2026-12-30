@@ -35,7 +35,7 @@ Server mode connects the phone to the server computer. Standalone mode, planned 
 
 1. Start the inventory API on the server computer. In the Windows Primary app, open **Settings → Bind phone**. The page finds the running server, shows the address and keys, and draws one QR code. Keep **Allow the phone to change parts and stock** checked if the phone needs editing; clear it for lookup only.
 2. If the page says **No running server found**, click **Load running server** again after the API starts, or type the API address, access key, and optional editing key, then click **Show QR code**. For automatic loading, start the API with **Inventory__PairingAddress** set to its reachable HTTPS address.
-3. In Android, open **Settings → Bind with QR code**. Scan the desktop code. The app saves the connection and syncs by itself. No other steps are needed.
+3. In Android, open **Settings → Mobile pairing**. Scan the desktop code. The app saves the connection and syncs by itself. No other steps are needed.
 4. If a phone cannot scan the screen, click **Copy code** on the computer, copy the text to the phone, then tap **Settings → Paste pairing code** in the app.
 
 The QR contains the server address and, when allowed, both the lookup and editing keys. Show it only to the intended user. The emulator launcher supplies a loopback test address. For a physical phone, use the HTTPS LAN address described below. A Windows LAN API can publish its current keys to the desktop app by setting **Inventory__PairingAddress** to its reachable HTTPS URL before startup.

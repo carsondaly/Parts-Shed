@@ -15,8 +15,8 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
 [assembly: AssemblyTitle("Parts Shed")]
 [assembly: AssemblyProduct("Parts Shed")]
 

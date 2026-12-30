@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "1.5.0"
+  #define MyAppVersion "1.7.0"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\dist"
@@ -43,14 +43,21 @@ Filename: "{app}\FarmInventory.exe"; Description: "Open Parts Shed"; Flags: nowa
 [Code]
 var
   ModePage: TInputOptionWizardPage;
-  SqlPage: TInputQueryPage;
+  SqlPage: TInputQueryWizardPage;
 
 procedure InitializeWizard;
 var
   Mode, Server: String;
+  SavedConnection: TArrayOfString;
 begin
   Mode := Trim(ExpandConstant('{param:mode|}'));
   Server := Trim(ExpandConstant('{param:server|}'));
+  if LoadStringsFromFile(ExpandConstant('{localappdata}\Programs\FarmPartsInventory\installation.txt'), SavedConnection) and
+    (GetArrayLength(SavedConnection) >= 2) then
+  begin
+    if Mode = '' then Mode := Trim(SavedConnection[0]);
+    if Server = '' then Server := Trim(SavedConnection[1]);
+  end;
   ModePage := CreateInputOptionPage(wpSelectDir, 'Installation type',
     'Choose how this computer uses Parts Shed.',
     'Server: this computer stores the shared inventory and runs the SQL Server database. No server: this computer connects to a server computer on the local network.',
@@ -121,8 +128,7 @@ begin
   begin
     if GetServer('') = '' then
     begin
-      MsgBox('Enter the SQL Server instance or address, then run the installer again.', mbError, MB_OK);
-      Exit;
+      RaiseException('Enter the SQL Server instance or address, then run the installer again.');
     end;
     Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\PartsShedPayload\Setup.ps1') +
       '" -Mode ' + GetMode('') + ' -Server "' + GetServer('') + '" -InstallDirectory "' + ExpandConstant('{app}') + '"';
@@ -130,11 +136,11 @@ begin
       Parameters := Parameters + ' -SkipShortcut';
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     begin
-      MsgBox('Could not start PowerShell to finish Parts Shed setup. Run Setup.cmd from the extracted setup bundle instead.', mbError, MB_OK);
+      RaiseException('Could not start PowerShell to finish Parts Shed setup.');
     end
     else if ResultCode <> 0 then
     begin
-      MsgBox('Parts Shed setup did not finish. Check the SQL Server instance and this Windows account, then run the installer again, or run Setup.cmd from the extracted setup bundle.', mbError, MB_OK);
+      RaiseException('Parts Shed setup did not finish. Check the SQL Server instance and this Windows account, then run the installer again.');
     end;
   end;
 end;

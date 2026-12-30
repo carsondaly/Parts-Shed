@@ -88,7 +88,7 @@ sealed class BarcodePage : ContentPage
         layout.Add(camera, 0, 1);
         layout.Add(frame, 0, 1);
         layout.Add(buttons, 0, 2);
-        Content = layout;
+        Content = InventoryPage.SubPageFrame(this, layout);
         camera.BarcodesDetected += Detected;
     }
 

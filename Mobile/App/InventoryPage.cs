@@ -263,18 +263,17 @@ public sealed partial class InventoryPage : ContentPage
             var profile = await inventory.ProfileAsync();
             var message = Text("", 13, Muted);
             var bound = Text(profile is null ? "Not bound to a server computer." : "Bound to " + profile.Address, 15, Ink, true);
-            var bind = PrimaryButton("Bind with QR code");
+            var bind = PrimaryButton("Mobile pairing");
             var paste = SecondaryButton("Paste pairing code");
             var bindHint = Text("On the server computer, open Parts Shed, then Settings → Bind phone. Show that QR code and scan it here. If you copied the code instead, tap Paste pairing code.", 13, Muted);
             var address = Input(profile?.Address, "https://server:5443", Keyboard.Url);
             var key = Input(null, profile is null ? "Server access key" : "Leave blank to keep your saved key");
             key.IsPassword = true;
             var save = SecondaryButton("Save and sync");
-            var page = FormPage("Settings", message,
+            var page = FormPage("Settings", out var body, message,
                 Card(Stack(8, Text("Server mode", 16, Ink, true), bound, bind, paste, bindHint)),
                 Card(Stack(8, Text("Or enter the details", 15, Ink, true),
                     Field("Server address", address), Field("Access key", key), save)));
-            var body = (VerticalStackLayout)((ScrollView)page.Content).Content;
 #if ANDROID && !PARTS_SHED_STORE
             var update = SecondaryButton("Check GitHub for updates");
             update.Clicked += async (_, _) => await CheckForMobileUpdateAsync(page, true);
@@ -372,14 +371,14 @@ public sealed partial class InventoryPage : ContentPage
             };
             details.Add(button);
         }
-        var page = FormPage("Part details", details.ToArray());
+        var page = FormPage("Part details", out var body, details.ToArray());
         if (inventory.CanEdit)
         {
             var edit = SecondaryButton("Edit part");
             var archive = SecondaryButton("Remove part");
             edit.Clicked += async (_, _) => { await page.Navigation.PopAsync(); await ShowPartEditorAsync(part); };
             archive.Clicked += async (_, _) => await ArchiveAsync(page, archive, $"parts/{part.Id}", part.Number);
-            ((VerticalStackLayout)((ScrollView)page.Content).Content).Children.Add(Stack(8, edit, archive));
+            body.Children.Add(Stack(8, edit, archive));
         }
         await Navigation.PushAsync(page);
     }
@@ -451,12 +450,47 @@ public sealed partial class InventoryPage : ContentPage
         return row;
     }
     static View Field(string title, View input) => Stack(2, Text(title, 13, Muted, true), input);
-    static ContentPage FormPage(string title, params View[] children)
+    static ContentPage FormPage(string title, params View[] children) => FormPage(title, out _, children);
+
+    static ContentPage FormPage(string title, out VerticalStackLayout body, params View[] children)
     {
-        var body = Stack(12, children);
-        body.Padding = new Thickness(16, 12, 16, 24);
-        return new ContentPage { Title = title, SafeAreaEdges = SafeAreaEdges.All,
-            BackgroundColor = Paper, Content = new ScrollView { Content = body } };
+        body = Stack(12, children);
+        body.Padding = new Thickness(16);
+        var page = new ContentPage { Title = title, BackgroundColor = Paper };
+        page.Content = SubPageFrame(page, new ScrollView { Content = body });
+        return page;
+    }
+
+    internal static Grid SubPageFrame(ContentPage page, View body)
+    {
+        var back = SecondaryButton("Back");
+        back.Clicked += async (_, _) =>
+        {
+            if (page.Navigation.NavigationStack.LastOrDefault() == page)
+                await page.Navigation.PopAsync();
+        };
+        return PageFrame(page, back, body, true);
+    }
+
+    static Grid PageFrame(ContentPage page, View action, View body, bool actionFirst)
+    {
+        page.SafeAreaEdges = SafeAreaEdges.All;
+        NavigationPage.SetHasNavigationBar(page, false);
+        var heading = Text(page.Title ?? "", 19, Ink, true);
+        heading.VerticalOptions = LayoutOptions.Center;
+        var header = new Grid {
+            ColumnSpacing = 10, Padding = new Thickness(14, 6), BackgroundColor = Paper,
+            ColumnDefinitions = {
+                new ColumnDefinition(actionFirst ? GridLength.Auto : GridLength.Star),
+                new ColumnDefinition(actionFirst ? GridLength.Star : GridLength.Auto)
+            }
+        };
+        header.Add(heading, actionFirst ? 1 : 0);
+        header.Add(action, actionFirst ? 0 : 1);
+        var layout = new Grid { RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) } };
+        layout.Add(header);
+        layout.Add(body, 0, 1);
+        return layout;
     }
     static Task ErrorAsync(Page owner, Exception error) => owner.DisplayAlertAsync("Parts Shed", error.Message, "OK");
 }

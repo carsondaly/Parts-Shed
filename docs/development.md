@@ -25,7 +25,7 @@ iPhone has project scaffolding and still needs build and device validation. A st
 
 Keep the Windows assembly version and Android display version aligned with the GitHub tag **vMAJOR.MINOR.PATCH**, and increment Android's application version code. Upload the Windows installer as **Parts-Shed-Windows-Setup.exe**, the update bundle as **Parts-Shed-Windows-Setup.zip**, and the signed APKs as **Parts-Shed-Android-arm64.apk** and **Parts-Shed-Android-x64.apk**. The apps check the latest published, stable release. Include all four assets before making a release available to the updater.
 
-Push a tag such as **v1.5.0** to run **.github/workflows/release.yml**. The workflow builds the Windows app, the exe installer (Inno Setup), the update zip, and both signed APKs on Windows runners, then publishes a GitHub release with all four assets. Add these repository secrets for Android signing before the first tagged build:
+To publish with GitHub Actions, push the version tag and manually run **.github/workflows/release.yml** on that tag. The workflow builds the Windows app, the exe installer (Inno Setup), the update zip, and both signed APKs on Windows runners, then publishes a GitHub release with all four assets. Add these repository secrets for Android signing before the first tagged build:
 
 - `ANDROID_KEYSTORE_BASE64`: the base64 text of the existing testing keystore file. Do not store the keystore in the repository.
 - `ANDROID_KEYSTORE_PASSWORD`: the keystore password.

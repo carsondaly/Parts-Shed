@@ -54,17 +54,18 @@ sealed partial class Inventory
                 picture.Image = RenderPairingQr(profile);
                 picture.Visible = true;
                 copy.Enabled = true;
-                message.Text = "Scan this QR code in the Parts Shed phone app under Settings → Bind with QR code. The phone saves the connection and syncs by itself. Share the code only with the intended user.";
+                message.Text = "Scan this QR code in the Parts Shed phone app under Settings → Mobile pairing. The phone saves the connection and syncs by itself. Share the code only with the intended user.";
                 panel.ScrollControlIntoView(picture);
             }
             catch (FormatException error) { message.Text = error.Message; }
         };
         Action loadServer = () => {
+            MobileServerSession session = null;
             loading = true;
             try
             {
                 clear();
-                MobileServerSession session = ReadMobileSession();
+                session = ReadMobileSession();
                 bool hasEditor = session != null && session.EditorKey.Length > 0;
                 allowEdit.Checked = hasEditor;
                 editKey.Enabled = hasEditor;
@@ -105,7 +106,7 @@ sealed partial class Inventory
         };
         load.Click += delegate { loadServer(); };
         show.Click += delegate { render(); };
-        copy.Clicked += delegate {
+        copy.Click += delegate {
             if (code == null) return;
             try
             {
