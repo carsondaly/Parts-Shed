@@ -1,5 +1,4 @@
 using FarmInventory.Shared;
-using Microsoft.Maui.ApplicationModel.DataTransfer;
 
 namespace FarmInventory.Mobile;
 
@@ -224,8 +223,8 @@ public sealed partial class InventoryPage : ContentPage
         equipmentFilter.SelectedIndex = selected >= 0 && selected <= machines.Length ? selected : 0;
         var current = inventory.Snapshot;
         status.Text = current is null
-            ? "Not synced yet. Open Settings to bind."
-            : $"Synced {current.CapturedAtUtc.ToLocalTime():g} · {(inventory.CanEdit ? "Editing enabled" : "Lookup only")}";
+            ? inventory.ActiveServerName is string site ? $"{site} · No saved inventory" : "Open Settings to pair a server."
+            : $"{inventory.ActiveServerName} · Synced {current.CapturedAtUtc.ToLocalTime():g} · {(inventory.CanEdit ? "Editing enabled" : "Lookup only")}";
         add.IsEnabled = receive.IsEnabled = issue.IsEnabled = inventory.CanEdit;
         RefreshParts();
     }
@@ -260,31 +259,94 @@ public sealed partial class InventoryPage : ContentPage
     {
         try
         {
-            var profile = await inventory.ProfileAsync();
+            var servers = await inventory.ServersAsync();
             var message = Text("", 13, Muted);
-            var bound = Text(profile is null ? "Not bound to a server computer." : "Bound to " + profile.Address, 15, Ink, true);
+            var selector = new Picker { Title = "No paired servers", TextColor = Ink };
             var bind = PrimaryButton("Mobile pairing");
-            var hint = Text("On the Windows server, open Settings → Bind phone. Connect this phone to the same network and scan the QR code.", 13, Muted);
-            var page = FormPage("Settings", out var body, message, Card(Stack(8, bound, bind, hint)));
+            var hint = Text("On the Windows server, open Settings → Bind phone and scan its QR code from the same network.", 13, Muted);
+            var page = FormPage("Settings", out var body,
+                Card(Stack(8, Text("Active server", 15, Ink, true), selector)),
+                message, Card(Stack(8, bind, hint)));
 #if ANDROID && !PARTS_SHED_STORE
             var update = SecondaryButton("Check GitHub for updates");
             update.Clicked += async (_, _) => await CheckForMobileUpdateAsync(page, true);
             body.Children.Add(update);
 #endif
+            bool busy = false;
+            void ShowServers()
+            {
+                selector.ItemsSource = servers.Servers.Select(server => server.Name).ToList();
+                selector.SelectedIndex = Array.FindIndex(servers.Servers, server => server.Id == servers.ActiveId);
+                selector.IsEnabled = !busy && servers.Servers.Length > 1;
+            }
+
+            void RefreshSite()
+            {
+                scanFilter = null;
+                search.Text = "";
+                equipmentFilter.SelectedIndex = 0;
+                Refresh();
+            }
+
+            ShowServers();
+            selector.SelectedIndexChanged += async (_, _) =>
+            {
+                if (busy || selector.SelectedIndex < 0) return;
+                var selected = servers.Servers[selector.SelectedIndex];
+                if (selected.Id == servers.ActiveId) return;
+                busy = true;
+                bind.IsEnabled = selector.IsEnabled = false;
+                message.Text = "";
+                try
+                {
+                    await inventory.SelectServerAsync(selected.Id);
+                    servers = await inventory.ServersAsync();
+                    RefreshSite();
+                    if (Connectivity.Current.NetworkAccess != NetworkAccess.None)
+                    {
+                        message.Text = $"Syncing {selected.Name}…";
+                        await inventory.SyncAsync();
+                        message.Text = "";
+                        Refresh();
+                    }
+                    else message.Text = "Offline. Showing saved inventory when available.";
+                }
+                catch (Exception error) { message.Text = error.Message; }
+                finally
+                {
+                    ShowServers();
+                    busy = false;
+                    bind.IsEnabled = true;
+                    selector.IsEnabled = servers.Servers.Length > 1;
+                }
+            };
+
             bind.Clicked += async (_, _) =>
             {
-                bind.IsEnabled = false;
+                busy = true;
+                bind.IsEnabled = selector.IsEnabled = false;
                 try
                 {
                     if (await ScanAsync(page) is not string code) return;
                     var pairing = PairingProfile.Parse(code);
+                    var existing = servers.Servers.FirstOrDefault(server => server.Matches(pairing));
+                    var name = await page.DisplayPromptAsync("Name this server", "Choose a site name for this phone.",
+                        accept: "Pair", maxLength: 60, initialValue: existing?.Name ?? new Uri(pairing.Address).Host);
+                    if (name is null) return;
                     message.Text = "Connecting to Parts Shed…";
-                    await inventory.PairAsync(pairing);
-                    Refresh();
-                    await page.Navigation.PopAsync();
+                    await inventory.PairAsync(pairing, name);
+                    servers = await inventory.ServersAsync();
+                    message.Text = $"Paired with {name.Trim()}.";
+                    RefreshSite();
                 }
                 catch (Exception error) { message.Text = error.Message; }
-                finally { bind.IsEnabled = true; }
+                finally
+                {
+                    ShowServers();
+                    busy = false;
+                    bind.IsEnabled = true;
+                    selector.IsEnabled = servers.Servers.Length > 1;
+                }
             };
             await Navigation.PushAsync(page);
         }

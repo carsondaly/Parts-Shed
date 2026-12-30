@@ -37,6 +37,8 @@ Server mode connects the phone to the server computer. Standalone mode, planned 
 2. In Windows Parts Shed, open **Settings → Bind phone**. The QR code appears automatically. Select **Allow this phone to change inventory** for editing access.
 3. With Android on the same network, open **Settings → Mobile pairing** and scan. The app saves the verified connection and syncs.
 
+Name each server after scanning so you can recognize its site. Pairing activates that server. Use **Active server** at the top of **Settings** to switch sites. Each site keeps its own saved inventory for offline lookup, and editing becomes available after a successful sync with that site's editing permissions.
+
 The QR code includes the information required to authenticate the phone and verify the Windows host. Show it only to the intended user.
 
 ## GitHub APKs and updates

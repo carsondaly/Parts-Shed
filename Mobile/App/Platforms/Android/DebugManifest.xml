@@ -3,5 +3,6 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
-  <application android:allowBackup="false" android:networkSecurityConfig="@xml/development_network" android:supportsRtl="true" />
+  <application android:allowBackup="false" android:networkSecurityConfig="@xml/development_network" android:supportsRtl="true"
+    android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" />
 </manifest>
