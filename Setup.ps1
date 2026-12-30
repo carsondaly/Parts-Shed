@@ -3,7 +3,8 @@ param(
     [string] $Server,
     [string] $InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\FarmPartsInventory'),
     [switch] $SkipShortcut,
-    [int] $WaitForProcessId
+    [int] $WaitForProcessId,
+    [string] $ResultPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,6 +29,15 @@ function Install-Inventory([string] $installMode, [string] $instance) {
     if (-not (Test-Path -LiteralPath $source -PathType Leaf) -or -not (Test-Path -LiteralPath $qrLibrary -PathType Leaf)) {
         throw 'Run Build.ps1, then open Setup.cmd in the dist folder.'
     }
+    $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDirectory)
+    $appExecutable = Join-Path $target 'FarmInventory.exe'
+    $runningApp = Get-Process FarmInventory -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $appExecutable }
+    if ($runningApp) { throw 'Close the Parts Shed desktop app, then run the installer again.' }
+    if ($installMode -eq 'Primary' -and $instance -eq 'lpc:.\SQLEXPRESS') {
+        $express = Get-Service -Name 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue
+        if (!$express) { throw 'The default SQLEXPRESS instance is missing. Install SQL Server Express or enter the name of an existing local SQL Server instance.' }
+        if ($express.Status -ne 'Running') { throw 'The SQL Server (SQLEXPRESS) service is stopped. Start it in Windows Services and run setup again.' }
+    }
     $options = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
     $options['Data Source'] = $instance
     $options['Initial Catalog'] = if ($installMode -eq 'Primary') { 'master' } else { 'FarmInventory' }
@@ -35,7 +45,8 @@ function Install-Inventory([string] $installMode, [string] $instance) {
     $options['Connect Timeout'] = 5
     $connection = New-Object System.Data.SqlClient.SqlConnection $options.ConnectionString
     try {
-        $connection.Open()
+        try { $connection.Open() }
+        catch { throw "Could not connect to SQL Server instance '$instance'. $($_.Exception.GetBaseException().Message)" }
         $command = $connection.CreateCommand()
         try {
             if ($installMode -eq 'Primary') {
@@ -60,7 +71,7 @@ function Install-Inventory([string] $installMode, [string] $instance) {
         foreach ($process in @(Get-Process FarmInventory.Api -ErrorAction SilentlyContinue)) {
             if ($process.Path -eq $mobileExecutable) {
                 Stop-Process -InputObject $process
-                $process.WaitForExit()
+                if (-not $process.WaitForExit(10000)) { throw 'The Parts Shed mobile server did not stop. Restart Windows and run setup again.' }
             }
         }
         Copy-Item -LiteralPath $mobileSource -Destination $mobileExecutable -Force
@@ -102,9 +113,15 @@ else { New-NetFirewallRule -Name PartsShedMobileServer -DisplayName 'Parts Shed 
 '@
             $firewallScript = $firewallScript.Replace('__PARTS_SHED_EXECUTABLE__', $firewallProgram)
             $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($firewallScript))
-            $firewall = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList @(
-                '-NoProfile', '-EncodedCommand', $encoded)
-            if ($firewall.ExitCode -ne 0) { throw 'Could not configure the Windows firewall for Parts Shed mobile pairing.' }
+            try {
+                $firewall = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList @(
+                    '-NoProfile', '-EncodedCommand', $encoded)
+                if ($firewall.ExitCode -ne 0) { throw "Windows Firewall setup exited with code $($firewall.ExitCode)." }
+            } catch {
+                $warning = 'Parts Shed was installed. Windows did not grant access to configure the firewall for phone pairing. Run setup again and approve the administrator prompt to allow phones to connect.'
+                if ($ResultPath) { Set-Content -LiteralPath $ResultPath -Value $warning -Encoding UTF8 }
+                Write-Warning "$warning $($_.Exception.Message)"
+            }
             Start-Process -FilePath $mobileExecutable -ArgumentList '--managed' -WindowStyle Hidden
         } elseif (Test-Path -LiteralPath $startupPath -PathType Leaf) {
             $startup = $shell.CreateShortcut($startupPath)
@@ -124,7 +141,14 @@ else { New-NetFirewallRule -Name PartsShedMobileServer -DisplayName 'Parts Shed 
 }
 
 if ($Mode) {
-    Install-Inventory $Mode $Server
+    try { Install-Inventory $Mode $Server }
+    catch {
+        if ($ResultPath) {
+            $reason = $_.Exception.Message -replace '[\r\n]+', ' '
+            Set-Content -LiteralPath $ResultPath -Value $reason -Encoding UTF8
+        }
+        throw
+    }
     return
 }
 

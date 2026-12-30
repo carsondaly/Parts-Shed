@@ -30,20 +30,16 @@ WizardStyle=modern
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "{#PayloadDir}\FarmInventory.exe"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall
-Source: "{#PayloadDir}\FarmInventory.Api.exe"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall; Check: IsPrimaryInstall
-Source: "{#PayloadDir}\QRCoder.dll"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall
-Source: "{#PayloadDir}\Database.sql"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall
-Source: "{#PayloadDir}\Setup.ps1"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall
-Source: "{#PayloadDir}\Setup.cmd"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall
-Source: "{#PayloadDir}\README.md"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall
+Source: "{#PayloadDir}\Setup.ps1"; Flags: dontcopy
+Source: "{#PayloadDir}\Database.sql"; Flags: dontcopy
+Source: "{#PayloadDir}\FarmInventory.exe"; Flags: dontcopy
+Source: "{#PayloadDir}\QRCoder.dll"; Flags: dontcopy
+Source: "{#PayloadDir}\FarmInventory.Api.exe"; Flags: dontcopy
 
 [Run]
 Filename: "{app}\FarmInventory.exe"; Description: "Open Parts Shed"; Flags: nowait postinstall skipifsilent
 
 [Code]
-function IsPrimaryInstall: Boolean; forward;
-
 var
   ModePage: TInputOptionWizardPage;
   SqlPage: TInputQueryWizardPage;
@@ -96,11 +92,6 @@ begin
     Result := 'Primary';
 end;
 
-function IsPrimaryInstall: Boolean;
-begin
-  Result := GetMode('') = 'Primary';
-end;
-
 function GetServer(Param: String): String;
 begin
   Result := Trim(SqlPage.Values[0]);
@@ -127,28 +118,48 @@ begin
   end;
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
+function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
-  Parameters: String;
+  Parameters, ResultPath: String;
+  Details: TArrayOfString;
 begin
-  if CurStep = ssPostInstall then
+  Result := '';
+  if GetServer('') = '' then
   begin
-    if GetServer('') = '' then
-    begin
-      RaiseException('Enter the SQL Server instance or address, then run the installer again.');
-    end;
-    Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\PartsShedPayload\Setup.ps1') +
-      '" -Mode ' + GetMode('') + ' -Server "' + GetServer('') + '" -InstallDirectory "' + ExpandConstant('{app}') + '"';
+    Result := 'Enter the SQL Server instance or address before continuing.';
+    Exit;
+  end;
+  try
+    ExtractTemporaryFile('Setup.ps1');
+    ExtractTemporaryFile('Database.sql');
+    ExtractTemporaryFile('FarmInventory.exe');
+    ExtractTemporaryFile('QRCoder.dll');
+    if GetMode('') = 'Primary' then
+      ExtractTemporaryFile('FarmInventory.Api.exe');
+    ResultPath := ExpandConstant('{tmp}\PartsShedSetupResult.txt');
+    Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\Setup.ps1') +
+      '" -Mode ' + GetMode('') + ' -Server "' + GetServer('') + '" -InstallDirectory "' + ExpandConstant('{app}') +
+      '" -ResultPath "' + ResultPath + '"';
     if ExpandConstant('{param:skipshortcut|}') = '1' then
       Parameters := Parameters + ' -SkipShortcut';
-    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'), Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     begin
-      RaiseException('Could not start PowerShell to finish Parts Shed setup.');
+      Result := 'Could not start Windows PowerShell to install Parts Shed.';
+    end
+    else if LoadStringsFromFile(ResultPath, Details) and (GetArrayLength(Details) > 0) then
+    begin
+      Log(Details[0]);
+      if ResultCode <> 0 then
+        Result := Details[0]
+      else if not WizardSilent then
+        MsgBox(Details[0], mbInformation, MB_OK);
     end
     else if ResultCode <> 0 then
     begin
-      RaiseException('Parts Shed setup did not finish. Check the SQL Server instance and this Windows account, then run the installer again.');
+      Result := 'Parts Shed setup exited before it could report a reason. Windows PowerShell exit code: ' + IntToStr(ResultCode) + '.';
     end;
+  except
+    Result := GetExceptionMessage;
   end;
 end;

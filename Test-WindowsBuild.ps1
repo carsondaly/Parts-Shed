@@ -133,6 +133,19 @@ try {
             (Test-Path -LiteralPath (Join-Path $testDir 'QRCoder.dll') -PathType Leaf) -and
             (Test-Path -LiteralPath (Join-Path $testDir 'FarmInventory.Api.exe') -PathType Leaf)
     }
+    Check 'Server mode upgrades a running 64-bit mobile server' {
+        $mobile = Join-Path $testDir 'FarmInventory.Api.exe'
+        Copy-Item -LiteralPath "$env:WINDIR\System32\cmd.exe" -Destination $mobile -Force
+        $process = Start-Process -FilePath $mobile -ArgumentList '/d /c ping -n 120 127.0.0.1 >nul' -WindowStyle Hidden -PassThru
+        try {
+            $code = Install-PartsShed $installer 'Server' $ServerInstance $testDir
+            $builtMobile = Join-Path $dist 'FarmInventory.Api.exe'
+            return ($code -eq 0 -and $process.HasExited -and
+                (Get-FileHash -LiteralPath $mobile).Hash -eq (Get-FileHash -LiteralPath $builtMobile).Hash)
+        } finally {
+            if (!$process.HasExited) { Stop-Process -InputObject $process }
+        }
+    }
 
     Check 'No server mode silent install succeeds with the same installer' {
         $code = Install-PartsShed $installer 'NoServer' $NoServerAddress $testDir
