@@ -31,6 +31,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#PayloadDir}\FarmInventory.exe"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall
+Source: "{#PayloadDir}\FarmInventory.Api.exe"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall; Check: IsPrimaryInstall
 Source: "{#PayloadDir}\QRCoder.dll"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall
 Source: "{#PayloadDir}\Database.sql"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall
 Source: "{#PayloadDir}\Setup.ps1"; DestDir: "{tmp}\PartsShedPayload"; Flags: deleteafterinstall
@@ -41,6 +42,8 @@ Source: "{#PayloadDir}\README.md"; DestDir: "{tmp}\PartsShedPayload"; Flags: del
 Filename: "{app}\FarmInventory.exe"; Description: "Open Parts Shed"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function IsPrimaryInstall: Boolean; forward;
+
 var
   ModePage: TInputOptionWizardPage;
   SqlPage: TInputQueryWizardPage;
@@ -91,6 +94,11 @@ begin
     Result := 'Viewer'
   else
     Result := 'Primary';
+end;
+
+function IsPrimaryInstall: Boolean;
+begin
+  Result := GetMode('') = 'Primary';
 end;
 
 function GetServer(Param: String): String;

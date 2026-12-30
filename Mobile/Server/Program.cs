@@ -5,7 +5,11 @@ using System.Text;
 using FarmInventory.Shared;
 using Microsoft.Data.SqlClient;
 
-var builder = WebApplication.CreateBuilder(args);
+bool managed = args.Length == 1 && args[0] == "--managed";
+if (managed && !OperatingSystem.IsWindows()) return;
+var builder = WebApplication.CreateBuilder(managed ? Array.Empty<string>() : args);
+using var host = managed && OperatingSystem.IsWindows() ? ManagedHost.Start(builder) : null;
+if (managed && host is null) return;
 var accessKey = builder.Configuration["Inventory:AccessKey"];
 if (string.IsNullOrWhiteSpace(accessKey) || accessKey.Length < 32 || accessKey.Any(char.IsWhiteSpace))
     throw new InvalidOperationException("Set Inventory__AccessKey to a random key of at least 32 characters without spaces.");
@@ -29,7 +33,11 @@ if (editKey is not null && (editKey.Length < 32 || editKey.Any(char.IsWhiteSpace
 var editorKey = editKey is null ? null : Hash(editKey);
 var allowLocalHttp = builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("Inventory:AllowLoopbackHttp");
 var app = builder.Build();
-if (builder.Configuration["Inventory:PairingAddress"] is string pairingAddress)
+if (host is not null && OperatingSystem.IsWindows())
+{
+    app.Lifetime.ApplicationStarted.Register(() => LocalPairing.Publish(host.Pairing, host.Pairing.EditKey));
+}
+else if (builder.Configuration["Inventory:PairingAddress"] is string pairingAddress)
 {
     var pairing = new PairingProfile(pairingAddress, accessKey);
     if (editKey is not null) _ = new PairingProfile(pairing.Address, editKey);

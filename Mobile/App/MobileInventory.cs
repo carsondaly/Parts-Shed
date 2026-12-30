@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -8,7 +9,7 @@ using FarmInventory.Shared;
 
 namespace FarmInventory.Mobile;
 
-internal sealed record ServerProfile(string Address, string AccessKey);
+internal sealed record ServerProfile(string Address, string AccessKey, string? CertificateSha256 = null);
 internal sealed record ServiceError(string Message);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true)]
@@ -50,14 +51,12 @@ public sealed class MobileInventory
         catch (JsonException) { return null; }
     }
 
-    internal async Task SaveProfileAsync(string address, string key)
+    internal async Task PairAsync(PairingProfile pairing)
     {
-        var uri = ValidateAddress(address);
-        if (key.Trim().Length < 32 || key.Trim().Any(char.IsWhiteSpace))
-            throw new InvalidOperationException("Enter the inventory server access key.");
-        await SecureStorage.Default.SetAsync(ProfileKey,
-            JsonSerializer.Serialize(new ServerProfile(uri.GetLeftPart(UriPartial.Authority), key.Trim()), InventoryJson.Default.ServerProfile));
-        editorVerified = false;
+        var profile = new ServerProfile(pairing.Address, pairing.EditKey ?? pairing.AccessKey, pairing.CertificateSha256);
+        await requests.WaitAsync();
+        try { await DownloadAsync(profile, saveProfile: true); }
+        finally { requests.Release(); }
     }
 
     internal async Task SyncAsync()
@@ -101,7 +100,7 @@ public sealed class MobileInventory
         finally { requests.Release(); }
     }
 
-    async Task DownloadAsync(ServerProfile profile)
+    async Task DownloadAsync(ServerProfile profile, bool saveProfile = false)
     {
         using var response = await SendAsync(profile, HttpMethod.Get, "snapshot", null);
         await EnsureSuccessAsync(response);
@@ -109,6 +108,9 @@ public sealed class MobileInventory
             ?? throw new InvalidOperationException("The server returned an empty inventory response.");
         if (downloaded.Parts is null || downloaded.Equipment is null || downloaded.Fitments is null || downloaded.History is null)
             throw new InvalidOperationException("The server returned an incomplete inventory response.");
+        if (saveProfile)
+            await SecureStorage.Default.SetAsync(ProfileKey,
+                JsonSerializer.Serialize(profile, InventoryJson.Default.ServerProfile));
         await cache.SaveAsync(profile.Address, downloaded);
         Snapshot = downloaded;
         CachedSource = profile.Address;
@@ -121,7 +123,19 @@ public sealed class MobileInventory
         using var request = new HttpRequestMessage(method, new Uri(origin, "/api/v1/inventory/" + path));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", profile.AccessKey);
         request.Content = body;
-        return await http.SendAsync(request);
+        if (profile.CertificateSha256 is null) return await http.SendAsync(request);
+
+        using var handler = new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseProxy = false,
+            ServerCertificateCustomValidationCallback = (_, certificate, _, _) =>
+                certificate is not null && DateTime.Now >= certificate.NotBefore && DateTime.Now <= certificate.NotAfter &&
+                string.Equals(certificate.GetCertHashString(HashAlgorithmName.SHA256), profile.CertificateSha256,
+                    StringComparison.OrdinalIgnoreCase)
+        };
+        using var pinned = new HttpClient(handler) { Timeout = http.Timeout };
+        return await pinned.SendAsync(request);
     }
 
     static async Task EnsureSuccessAsync(HttpResponseMessage response)

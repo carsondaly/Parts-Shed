@@ -130,7 +130,8 @@ try {
     }
     Check 'Server mode installs the app files' {
         (Test-Path -LiteralPath (Join-Path $testDir 'FarmInventory.exe') -PathType Leaf) -and
-            (Test-Path -LiteralPath (Join-Path $testDir 'QRCoder.dll') -PathType Leaf)
+            (Test-Path -LiteralPath (Join-Path $testDir 'QRCoder.dll') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $testDir 'FarmInventory.Api.exe') -PathType Leaf)
     }
 
     Check 'No server mode silent install succeeds with the same installer' {

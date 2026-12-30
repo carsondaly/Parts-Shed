@@ -11,7 +11,7 @@ if (-not (Test-Path -LiteralPath $dist -PathType Container)) {
     throw 'Run Build.ps1 first. The dist folder was not found.'
 }
 $dist = (Resolve-Path -LiteralPath $dist).ProviderPath
-$required = @('FarmInventory.exe', 'QRCoder.dll', 'Database.sql', 'Setup.ps1', 'Setup.cmd', 'README.md')
+$required = @('FarmInventory.exe', 'FarmInventory.Api.exe', 'QRCoder.dll', 'Database.sql', 'Setup.ps1', 'Setup.cmd', 'README.md')
 foreach ($name in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $dist $name) -PathType Leaf)) {
         throw "Run Build.ps1 first. dist\$name was not found."

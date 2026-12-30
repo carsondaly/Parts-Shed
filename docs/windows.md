@@ -59,4 +59,8 @@ A Viewer installation uses **Find servers on this network**. The Viewer sends on
 
 ## Bind a phone
 
-The Android app connects through a separate inventory API. In a Primary installation, open **Settings → Bind phone**. When the API is running, the page finds it, fills the API address, access key, and editing key, and shows one binding QR code. Check **Allow the phone to change parts and stock** to include the editing key, or clear it for lookup only. If the API uses another Windows account, enter its address and keys by hand and click **Show QR code**. Scan the code once in the phone app under **Settings → Mobile pairing**. The phone saves the connection and syncs by itself. **Copy code** copies the same details for **Paste pairing code** in the phone app. See [the Android build and server guide](https://github.com/carsondaly/Parts-Shed/blob/main/Mobile/README.md).
+Use the Windows **Setup.exe** on the Primary computer. Setup installs the mobile server and configures Windows Firewall for the local Private or Domain network. Windows may ask for administrator permission while setup adds the firewall rule. The mobile server starts when the installing Windows user signs in, and opening the Primary desktop app starts it if needed.
+
+On Windows, open **Settings → Bind phone**. The pairing QR code appears automatically when this computer has an active Ethernet or Wi-Fi connection. Select **Allow this phone to change inventory** before scanning if the phone should have editing access. Connect the phone to the same local network, open **Settings → Mobile pairing**, and scan. The phone syncs immediately and keeps a read-only copy for offline use. Share the QR code only with the intended user.
+
+The legacy Windows update ZIP can still update the desktop app. Use **Setup.exe** to install the mobile server.

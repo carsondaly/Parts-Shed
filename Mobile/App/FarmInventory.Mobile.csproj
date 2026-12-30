@@ -11,7 +11,7 @@
     <ApplicationTitle>Parts Shed</ApplicationTitle>
     <ApplicationId>com.farmparts.inventory</ApplicationId>
     <ApplicationDisplayVersion>1.7.0</ApplicationDisplayVersion>
-    <ApplicationVersion>8</ApplicationVersion>
+    <ApplicationVersion>9</ApplicationVersion>
     <PartsShedDistributionChannel Condition="'$(PartsShedDistributionChannel)' == ''">github</PartsShedDistributionChannel>
     <DefineConstants Condition="'$(PartsShedDistributionChannel)' == 'store'">$(DefineConstants);PARTS_SHED_STORE</DefineConstants>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>

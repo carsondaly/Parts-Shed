@@ -54,6 +54,17 @@ function Install-Inventory([string] $installMode, [string] $instance) {
     New-Item -ItemType Directory -Path $InstallDirectory -Force | Out-Null
     Copy-Item -LiteralPath @($source, $qrLibrary) -Destination $InstallDirectory -Force
     $installedPath = (Resolve-Path -LiteralPath $InstallDirectory).ProviderPath
+    $mobileSource = Join-Path $PSScriptRoot 'FarmInventory.Api.exe'
+    $mobileExecutable = Join-Path $installedPath 'FarmInventory.Api.exe'
+    if (Test-Path -LiteralPath $mobileSource -PathType Leaf) {
+        foreach ($process in @(Get-Process FarmInventory.Api -ErrorAction SilentlyContinue)) {
+            if ($process.Path -eq $mobileExecutable) {
+                Stop-Process -InputObject $process
+                $process.WaitForExit()
+            }
+        }
+        Copy-Item -LiteralPath $mobileSource -Destination $mobileExecutable -Force
+    }
     [IO.File]::WriteAllLines((Join-Path $installedPath 'installation.txt'), [string[]]@($installMode, $instance))
     if (-not $SkipShortcut) {
         $programs = [Environment]::GetFolderPath('Programs')
@@ -63,6 +74,47 @@ function Install-Inventory([string] $installMode, [string] $instance) {
         $shortcut.IconLocation = $shortcut.TargetPath + ',0'
         $shortcut.WorkingDirectory = $installedPath
         $shortcut.Save()
+        $startupPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'Parts Shed Mobile Server.lnk'
+        if ($installMode -eq 'Primary' -and (Test-Path -LiteralPath $mobileExecutable -PathType Leaf)) {
+            $startup = $shell.CreateShortcut($startupPath)
+            $startup.TargetPath = $mobileExecutable
+            $startup.Arguments = '--managed'
+            $startup.WorkingDirectory = $installedPath
+            $startup.WindowStyle = 7
+            $startup.Save()
+
+            $firewallProgram = $mobileExecutable.Replace("'", "''")
+            $firewallScript = @'
+$ErrorActionPreference = 'Stop'
+$rule = Get-NetFirewallRule -Name PartsShedMobileServer -ErrorAction SilentlyContinue
+$parameters = @{
+    Program = '__PARTS_SHED_EXECUTABLE__'
+    Direction = 'Inbound'
+    Action = 'Allow'
+    Protocol = 'TCP'
+    LocalPort = 5443
+    RemoteAddress = 'LocalSubnet'
+    Profile = @('Private', 'Domain')
+    Enabled = 'True'
+}
+if ($rule) { Set-NetFirewallRule -Name PartsShedMobileServer @parameters }
+else { New-NetFirewallRule -Name PartsShedMobileServer -DisplayName 'Parts Shed Mobile Server' @parameters | Out-Null }
+'@
+            $firewallScript = $firewallScript.Replace('__PARTS_SHED_EXECUTABLE__', $firewallProgram)
+            $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($firewallScript))
+            $firewall = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList @(
+                '-NoProfile', '-EncodedCommand', $encoded)
+            if ($firewall.ExitCode -ne 0) { throw 'Could not configure the Windows firewall for Parts Shed mobile pairing.' }
+            Start-Process -FilePath $mobileExecutable -ArgumentList '--managed' -WindowStyle Hidden
+        } elseif (Test-Path -LiteralPath $startupPath -PathType Leaf) {
+            $startup = $shell.CreateShortcut($startupPath)
+            if ($startup.TargetPath -eq $mobileExecutable) {
+                Remove-Item -LiteralPath $startupPath
+                foreach ($process in @(Get-Process FarmInventory.Api -ErrorAction SilentlyContinue)) {
+                    if ($process.Path -eq $mobileExecutable) { Stop-Process -InputObject $process }
+                }
+            }
+        }
         $previousPath = Join-Path $programs 'Farm Parts Inventory.lnk'
         if (Test-Path -LiteralPath $previousPath -PathType Leaf) {
             $previous = $shell.CreateShortcut($previousPath)

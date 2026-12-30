@@ -197,6 +197,8 @@ sealed partial class Inventory : Form
         {
             shareServer = ServerDiscovery.IsShareEnabled();
             UpdateDiscovery();
+            try { StartMobileServer(); }
+            catch (System.ComponentModel.Win32Exception) { }
         }
         FormClosed += delegate { if (discovery != null) discovery.Dispose(); };
         Text = "Parts Shed";
@@ -396,8 +398,9 @@ sealed partial class Inventory : Form
             var pages = new TabControl { Dock = DockStyle.Fill };
             var connection = new TabPage("Server connection");
             var updates = new TabPage("Updates");
-            pages.TabPages.AddRange(new[] { connection, updates });
-            if (!viewer) pages.TabPages.Insert(1, CreateMobilePairingPage());
+            pages.TabPages.Add(connection);
+            if (!viewer) pages.TabPages.Add(CreateMobilePairingPage());
+            pages.TabPages.Add(updates);
             dialog.Controls.Add(pages);
             var networkPanel = SettingsPanel(connection);
             var updatePanel = SettingsPanel(updates);

@@ -1,6 +1,6 @@
 # Parts Shed for Android
 
-The Android app uses the Windows inventory through the Farm Inventory API. Install the current Primary desktop bundle first to update the database and the Windows catalog screens.
+The Android app connects to the mobile server bundled with the Primary Windows installer.
 
 ## What is available
 
@@ -24,7 +24,7 @@ Android is the supported target for this first build. The shared records and MAU
     powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-EmulatorServer.ps1 -EnableEditing
     ```
 
-4. Run an Android **Debug** build. In its **Settings**, enter **http://10.0.2.2:5086** and one of the keys, then choose **Save and sync**. Visual Studio can launch the emulator. To compile an APK from a configured terminal, run **dotnet build App/FarmInventory.Mobile.csproj -f net10.0-android**.
+4. Run an Android **Debug** build. Open **Settings → Bind phone** on Windows, then use **Settings → Mobile pairing** in the emulator. To compile an APK from a configured terminal, run **dotnet build App/FarmInventory.Mobile.csproj -f net10.0-android**.
 5. Test airplane mode after the first sync. Restarting the app or losing the connection leaves lookup available and requires a successful connection for server edits. Use a physical device and real labels to verify scanning.
 
 Omit **-EnableEditing** to preview lookup only. The script generates new keys each time it starts.
@@ -33,20 +33,11 @@ Omit **-EnableEditing** to preview lookup only. The script generates new keys ea
 
 Server mode connects the phone to the server computer. Standalone mode, planned for a later build, does not use a QR code.
 
-1. Start the inventory API on the server computer. In the Windows Primary app, open **Settings → Bind phone**. The page finds the running server, shows the address and keys, and draws one QR code. Keep **Allow the phone to change parts and stock** checked if the phone needs editing; clear it for lookup only.
-2. If the page says **No running server found**, click **Load running server** again after the API starts, or type the API address, access key, and optional editing key, then click **Show QR code**. For automatic loading, start the API with **Inventory__PairingAddress** set to its reachable HTTPS address.
-3. In Android, open **Settings → Mobile pairing**. Scan the desktop code. The app saves the connection and syncs by itself. No other steps are needed.
-4. If a phone cannot scan the screen, click **Copy code** on the computer, copy the text to the phone, then tap **Settings → Paste pairing code** in the app.
+1. On the Windows server, run **Parts-Shed-Windows-Setup.exe** and select **Server**. Setup starts the mobile server and configures access on the local network.
+2. In Windows Parts Shed, open **Settings → Bind phone**. The QR code appears automatically. Select **Allow this phone to change inventory** for editing access.
+3. With Android on the same network, open **Settings → Mobile pairing** and scan. The app saves the verified connection and syncs.
 
-The QR contains the server address and, when allowed, both the lookup and editing keys. Show it only to the intended user. The emulator launcher supplies a loopback test address. For a physical phone, use the HTTPS LAN address described below. A Windows LAN API can publish its current keys to the desktop app by setting **Inventory__PairingAddress** to its reachable HTTPS URL before startup.
-
-For a command-line-only installation, use the .NET 10 SDK from the **Mobile** directory. Install the workload with **dotnet workload install maui-android**. The project supports the standard Android SDK locations and the **AndroidSdkDirectory** and **JavaSdkDirectory** build properties for a custom SDK or JDK location.
-
-## Connect a physical phone
-
-Run the API on the primary Windows computer over HTTPS, using a certificate whose hostname or IP matches the server address and whose issuer the phone trusts. Configure the Kestrel HTTPS endpoint and its certificate, set **Inventory__AccessKey**, and optionally set a separate **Inventory__EditKey**. A phone with the editor key can submit changes. The API service's Windows account needs the SQL **InventoryViewer** role for lookup, or **InventoryEditor** if server editing is enabled.
-
-Allow the API's HTTPS port on the private LAN and enter its address in the mobile app, for example **https://inventory.example.com:5443**. The phone connects to the API port. The API uses Windows authentication to connect to SQL Server. The emulator's plain HTTP option is restricted to loopback development and is unavailable in an Android release build.
+The QR code includes the information required to authenticate the phone and verify the Windows host. Show it only to the intended user.
 
 ## GitHub APKs and updates
 

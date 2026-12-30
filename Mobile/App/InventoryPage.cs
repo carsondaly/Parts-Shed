@@ -264,67 +264,27 @@ public sealed partial class InventoryPage : ContentPage
             var message = Text("", 13, Muted);
             var bound = Text(profile is null ? "Not bound to a server computer." : "Bound to " + profile.Address, 15, Ink, true);
             var bind = PrimaryButton("Mobile pairing");
-            var paste = SecondaryButton("Paste pairing code");
-            var bindHint = Text("On the server computer, open Parts Shed, then Settings → Bind phone. Show that QR code and scan it here. If you copied the code instead, tap Paste pairing code.", 13, Muted);
-            var address = Input(profile?.Address, "https://server:5443", Keyboard.Url);
-            var key = Input(null, profile is null ? "Server access key" : "Leave blank to keep your saved key");
-            key.IsPassword = true;
-            var save = SecondaryButton("Save and sync");
-            var page = FormPage("Settings", out var body, message,
-                Card(Stack(8, Text("Server mode", 16, Ink, true), bound, bind, paste, bindHint)),
-                Card(Stack(8, Text("Or enter the details", 15, Ink, true),
-                    Field("Server address", address), Field("Access key", key), save)));
+            var hint = Text("On the Windows server, open Settings → Bind phone. Connect this phone to the same network and scan the QR code.", 13, Muted);
+            var page = FormPage("Settings", out var body, message, Card(Stack(8, bound, bind, hint)));
 #if ANDROID && !PARTS_SHED_STORE
             var update = SecondaryButton("Check GitHub for updates");
             update.Clicked += async (_, _) => await CheckForMobileUpdateAsync(page, true);
             body.Children.Add(update);
 #endif
-            async Task ApplyPairingAsync(string pairingCode, Button trigger)
-            {
-                trigger.IsEnabled = false;
-                try
-                {
-                    var pairing = PairingProfile.Parse(pairingCode);
-                    message.Text = "Binding to " + pairing.Address + "…";
-                    await inventory.SaveProfileAsync(pairing.Address, pairing.EditKey ?? pairing.AccessKey);
-                    await inventory.SyncAsync();
-                    Refresh();
-                    await page.Navigation.PopAsync();
-                }
-                catch (Exception error) { message.Text = error.Message; }
-                finally { trigger.IsEnabled = true; }
-            }
             bind.Clicked += async (_, _) =>
             {
-                if (await ScanAsync(page) is string code) await ApplyPairingAsync(code, bind);
-            };
-            paste.Clicked += async (_, _) =>
-            {
+                bind.IsEnabled = false;
                 try
                 {
-                    var code = (await Clipboard.Default.GetTextAsync())?.Trim();
-                    if (string.IsNullOrEmpty(code))
-                    {
-                        message.Text = "No pairing code is in the clipboard. Tap Copy code on the computer first.";
-                        return;
-                    }
-                    await ApplyPairingAsync(code, paste);
-                }
-                catch (Exception error) { message.Text = error.Message; }
-            };
-            save.Clicked += async (_, _) =>
-            {
-                save.IsEnabled = false;
-                try
-                {
-                    await inventory.SaveProfileAsync(address.Text ?? "", string.IsNullOrWhiteSpace(key.Text) ? profile?.AccessKey ?? "" : key.Text);
-                    message.Text = "Syncing…";
-                    await inventory.SyncAsync();
+                    if (await ScanAsync(page) is not string code) return;
+                    var pairing = PairingProfile.Parse(code);
+                    message.Text = "Connecting to Parts Shed…";
+                    await inventory.PairAsync(pairing);
                     Refresh();
                     await page.Navigation.PopAsync();
                 }
-                catch (Exception error) { message.Text = error.Message; Refresh(); }
-                finally { save.IsEnabled = true; }
+                catch (Exception error) { message.Text = error.Message; }
+                finally { bind.IsEnabled = true; }
             };
             await Navigation.PushAsync(page);
         }

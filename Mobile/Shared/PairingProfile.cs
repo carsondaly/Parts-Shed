@@ -8,8 +8,9 @@ namespace FarmInventory.Shared
         const string Prefix = "farminventory://pair?v=1&server=";
         const string KeyMarker = "&key=";
         const string EditKeyMarker = "&editkey=";
+        const string PinMarker = "&cert=";
 
-        public PairingProfile(string address, string accessKey, string editKey = null)
+        public PairingProfile(string address, string accessKey, string editKey = null, string certificateSha256 = null)
         {
             Uri uri;
             try { uri = new Uri(address, UriKind.Absolute); }
@@ -22,15 +23,20 @@ namespace FarmInventory.Shared
                 throw new FormatException("Enter a valid inventory access key.");
             if (!string.IsNullOrEmpty(editKey) && (!ValidKey(editKey) || editKey == accessKey))
                 throw new FormatException("Enter a valid inventory editing key.");
+            if (certificateSha256 != null && (uri.Scheme != Uri.UriSchemeHttps ||
+                certificateSha256.Length != 64 || !certificateSha256.All(Uri.IsHexDigit)))
+                throw new FormatException("The pairing code has an invalid server certificate fingerprint.");
 
             Address = uri.GetLeftPart(UriPartial.Authority);
             AccessKey = accessKey;
             EditKey = string.IsNullOrEmpty(editKey) ? null : editKey;
+            CertificateSha256 = certificateSha256;
         }
 
         public string Address { get; private set; }
         public string AccessKey { get; private set; }
         public string EditKey { get; private set; }
+        public string CertificateSha256 { get; private set; }
 
         static bool ValidKey(string key)
         {
@@ -41,6 +47,7 @@ namespace FarmInventory.Shared
         {
             string code = Prefix + Uri.EscapeDataString(Address) + KeyMarker + Uri.EscapeDataString(AccessKey);
             if (EditKey != null) code += EditKeyMarker + Uri.EscapeDataString(EditKey);
+            if (CertificateSha256 != null) code += PinMarker + CertificateSha256;
             return code;
         }
 
@@ -48,6 +55,9 @@ namespace FarmInventory.Shared
         {
             if (code != null && code.Length <= 2048 && code.StartsWith(Prefix, StringComparison.Ordinal))
             {
+                int pinIndex = code.IndexOf(PinMarker, Prefix.Length, StringComparison.Ordinal);
+                string pin = pinIndex < 0 ? null : code.Substring(pinIndex + PinMarker.Length);
+                if (pinIndex >= 0) code = code.Substring(0, pinIndex);
                 int separator = code.IndexOf(KeyMarker, Prefix.Length, StringComparison.Ordinal);
                 if (separator > Prefix.Length)
                 {
@@ -59,7 +69,7 @@ namespace FarmInventory.Shared
                     if (address.IndexOfAny(new[] { '&', '#' }) < 0 && key.IndexOfAny(new[] { '&', '#' }) < 0 &&
                         (editKey == null || editKey.IndexOfAny(new[] { '&', '#' }) < 0))
                         return new PairingProfile(Uri.UnescapeDataString(address), Uri.UnescapeDataString(key),
-                            editKey == null ? null : Uri.UnescapeDataString(editKey));
+                            editKey == null ? null : Uri.UnescapeDataString(editKey), pin);
                 }
             }
             throw new FormatException("Scan the QR code from Parts Shed desktop Settings.");

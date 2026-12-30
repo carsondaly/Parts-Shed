@@ -17,7 +17,7 @@ static class LocalPairing
         using var process = Process.GetCurrentProcess();
         var details = string.Join("\n", process.Id.ToString(CultureInfo.InvariantCulture),
             process.StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture),
-            viewer.Address, viewer.AccessKey, editorKey ?? "");
+            viewer.Address, viewer.AccessKey, editorKey ?? "", viewer.CertificateSha256 ?? "");
         try
         {
             File.WriteAllBytes(temporary, ProtectedData.Protect(Encoding.UTF8.GetBytes(details), null, DataProtectionScope.CurrentUser));
