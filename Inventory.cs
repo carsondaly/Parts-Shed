@@ -12,10 +12,11 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 [assembly: AssemblyTitle("Parts Shed")]
 [assembly: AssemblyProduct("Parts Shed")]
 
@@ -125,9 +126,11 @@ sealed partial class Inventory : Form
     readonly ToolStripStatusLabel connectionStatus = new ToolStripStatusLabel();
     readonly bool viewer;
     readonly string preferences;
+    DiscoveryResponder discovery;
+    bool shareServer;
     readonly ToolStrip toolbar = new ToolStrip {
         GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(12, 6, 12, 6),
-        BackColor = Color.FromArgb(242, 246, 244), ForeColor = Color.FromArgb(27, 51, 43),
+        BackColor = Color.FromArgb(243, 239, 227), ForeColor = Color.FromArgb(18, 50, 42),
         ImageScalingSize = new Size(24, 24)
     };
     readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
@@ -155,16 +158,16 @@ sealed partial class Inventory : Form
 
     sealed class ToolbarColors : ProfessionalColorTable
     {
-        static readonly Color Surface = Color.FromArgb(242, 246, 244);
-        static readonly Color Hover = Color.FromArgb(218, 235, 226);
+        static readonly Color Surface = Color.FromArgb(243, 239, 227);
+        static readonly Color Hover = Color.FromArgb(221, 235, 225);
         public override Color ToolStripGradientBegin { get { return Surface; } }
         public override Color ToolStripGradientMiddle { get { return Surface; } }
         public override Color ToolStripGradientEnd { get { return Surface; } }
-        public override Color ToolStripBorder { get { return Color.FromArgb(204, 218, 210); } }
+        public override Color ToolStripBorder { get { return Color.FromArgb(220, 212, 194); } }
         public override Color ButtonSelectedGradientBegin { get { return Hover; } }
         public override Color ButtonSelectedGradientMiddle { get { return Hover; } }
         public override Color ButtonSelectedGradientEnd { get { return Hover; } }
-        public override Color ButtonSelectedBorder { get { return Color.FromArgb(164, 199, 181); } }
+        public override Color ButtonSelectedBorder { get { return Color.FromArgb(169, 198, 180); } }
     }
 
     sealed class Choice
@@ -190,8 +193,21 @@ sealed partial class Inventory : Form
         this.server = server;
         this.viewer = viewer;
         this.preferences = preferences;
+        if (!viewer)
+        {
+            shareServer = ServerDiscovery.IsShareEnabled();
+            UpdateDiscovery();
+        }
+        FormClosed += delegate { if (discovery != null) discovery.Dispose(); };
         Text = "Parts Shed";
         Font = new Font("Segoe UI", 10);
+        BackColor = Color.FromArgb(251, 248, 239);
+        try
+        {
+            var icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            if (icon != null) Icon = icon;
+        }
+        catch (Exception) { }
         MinimumSize = new Size(820, 470);
         Size = new Size(1200, 700);
         StartPosition = FormStartPosition.CenterScreen;
@@ -225,12 +241,12 @@ sealed partial class Inventory : Form
             if (!lines.Contains(ToolbarVersion) && !toolbarItems.Contains("Reports"))
                 toolbarItems.Add("Reports");
         }
-        var searchBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 47, Padding = new Padding(8, 6, 0, 0) };
+        var searchBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 47, Padding = new Padding(8, 6, 0, 0), BackColor = Color.White };
         searchBar.Controls.AddRange(new Control[] { Caption("Find parts"), search, Caption("Fits equipment"), filter });
         SetupTab("Parts", parts, searchBar);
         SetupTab("Equipment", equipment, viewer ? null : ActionBar("Add equipment", "Edit equipment"));
         SetupTab("Stock history", history, null);
-        var status = new StatusStrip();
+        var status = new StatusStrip { BackColor = Color.FromArgb(251, 248, 239) };
         connectionStatus.Text = InstallationMode + "  ·  " + server;
         status.Items.Add(connectionStatus);
         Controls.Add(tabs);
@@ -258,17 +274,36 @@ sealed partial class Inventory : Form
 
     static DataGridView Grid()
     {
-        return new DataGridView {
+        var ink = Color.FromArgb(18, 50, 42);
+        var grid = new DataGridView {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
             AllowUserToDeleteRows = false, MultiSelect = false, RowHeadersVisible = false,
             SelectionMode = DataGridViewSelectionMode.FullRowSelect, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-            BackgroundColor = Color.White, BorderStyle = BorderStyle.None
+            BackgroundColor = Color.White, BorderStyle = BorderStyle.None,
+            EnableHeadersVisualStyles = false, GridColor = Color.FromArgb(231, 224, 207),
+            CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+            RowTemplate = { Height = 30 },
+            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
+            ColumnHeadersHeight = 34
         };
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(231, 239, 231);
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = ink;
+        grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Color.FromArgb(231, 239, 231);
+        grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = ink;
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+        grid.DefaultCellStyle.Font = new Font("Segoe UI", 10);
+        grid.DefaultCellStyle.ForeColor = ink;
+        grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(221, 235, 225);
+        grid.DefaultCellStyle.SelectionForeColor = ink;
+        grid.DefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+        grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(250, 247, 240);
+        return grid;
     }
 
     void SetupTab(string title, Control grid, Control top)
     {
-        var page = new TabPage(title);
+        var page = new TabPage(title) { BackColor = Color.White };
         page.Controls.Add(grid);
         if (top != null) page.Controls.Add(top);
         tabs.TabPages.Add(page);
@@ -276,7 +311,7 @@ sealed partial class Inventory : Form
 
     Control ActionBar(params string[] names)
     {
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(8, 5, 0, 0) };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(8, 5, 0, 0), BackColor = Color.White };
         foreach (string name in names)
         {
             var button = new Button { Text = name, AutoSize = true };
@@ -300,11 +335,19 @@ sealed partial class Inventory : Form
             if (item.Image != null) item.Image.Dispose();
             item.Dispose();
         }
+        var mark = BrandMark();
+        if (mark != null)
+        {
+            var brand = new ToolStripLabel { Text = "Parts Shed", Image = mark, DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold), ForeColor = Color.FromArgb(18, 50, 42),
+                Margin = new Padding(2, 0, 12, 0), ToolTipText = "Parts Shed" };
+            toolbar.Items.Add(brand);
+        }
         foreach (string item in toolbarItems)
         {
             string url = item.StartsWith(LinkPrefix) ? item.Substring(LinkPrefix.Length) : null;
             var button = ToolbarButton(url == null ? item : new Uri(url).Host, url == null ? ToolbarIcons[item] : "\uE71B");
-            if (item == "Reports") button.BackColor = Color.FromArgb(218, 235, 226);
+            if (item == "Reports") button.BackColor = Color.FromArgb(221, 235, 225);
             if (url != null) button.ToolTipText = url;
             button.Click += delegate {
                 Run(() => { if (commands.ContainsKey(item)) commands[item](); else OpenUrl(item.Substring(LinkPrefix.Length)); });
@@ -348,7 +391,7 @@ sealed partial class Inventory : Form
     {
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         using (var dialog = new Form { Text = "Settings", Font = Font, StartPosition = FormStartPosition.CenterParent,
-            ClientSize = new Size(655, 390), MinimizeBox = false, MaximizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog })
+            ClientSize = new Size(655, 560), MinimizeBox = false, MaximizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog })
         {
             var pages = new TabControl { Dock = DockStyle.Fill };
             var connection = new TabPage("Server connection");
@@ -366,6 +409,12 @@ sealed partial class Inventory : Form
             var save = new Button { Text = "Save connection", AutoSize = true };
             var networkSettings = new Button { Text = "Open Windows IP settings", AutoSize = true };
             var refreshAddresses = new Button { Text = "Refresh addresses", AutoSize = true };
+            var share = new CheckBox { Text = "Let other Parts Shed computers find this server on the local network",
+                AutoSize = true, Checked = shareServer, Visible = !viewer };
+            var shareStatus = new Label { AutoSize = true, MaximumSize = new Size(575, 0), Visible = !viewer };
+            var find = new Button { Text = "Find servers on this network", AutoSize = true, Visible = viewer };
+            var discovered = new ListBox { Width = 570, Height = 76, Visible = false, AccessibleName = "Discovered servers" };
+            var connectFound = new Button { Text = "Connect to selected server", AutoSize = true, Visible = false };
             Action<Action> check = action => {
                 try { dialog.UseWaitCursor = true; action(); }
                 catch (Exception error) { result.Text = error.Message; }
@@ -378,16 +427,68 @@ sealed partial class Inventory : Form
             save.Click += delegate { check(() => {
                 SaveConnection(Required(address, "a SQL Server address"));
                 result.Text = "Server connection saved.";
+                if (!viewer) shareStatus.Text = UpdateDiscovery();
                 RefreshData();
+            }); };
+            share.CheckedChanged += delegate {
+                if (viewer) return;
+                shareServer = share.Checked;
+                ServerDiscovery.SetShareEnabled(shareServer);
+                shareStatus.Text = UpdateDiscovery();
+            };
+            find.Click += async delegate {
+                find.Enabled = false;
+                connectFound.Enabled = false;
+                try
+                {
+                    result.Text = "Searching this network for a Parts Shed server…";
+                    var servers = await Task.Run(() => ServerDiscovery.FindServers(TimeSpan.FromSeconds(2.5)));
+                    discovered.Items.Clear();
+                    foreach (var item in servers) discovered.Items.Add(item);
+                    discovered.Visible = connectFound.Visible = servers.Count > 0;
+                    if (servers.Count == 0)
+                        result.Text = "No server found. Run Parts Shed in Primary mode on the other computer and keep both computers on the same network.";
+                    else
+                    {
+                        discovered.SelectedIndex = 0;
+                        result.Text = "Select the primary computer, then click Connect to selected server.";
+                    }
+                }
+                catch (Exception error) { result.Text = error.Message; }
+                finally { if (!dialog.IsDisposed) { find.Enabled = true; connectFound.Enabled = true; } }
+            };
+            connectFound.Click += delegate { check(() => {
+                var selected = discovered.SelectedItem as DiscoveredServer;
+                if (selected == null) throw new InvalidOperationException("Select a server from the list first.");
+                Exception lastError = null;
+                foreach (var candidate in selected.Addresses)
+                {
+                    try
+                    {
+                        SaveConnection(candidate);
+                        address.Text = candidate;
+                        result.Text = "Connected to " + selected.Name + " at " + candidate + ".";
+                        RefreshData();
+                        return;
+                    }
+                    catch (Exception error) { lastError = error; }
+                }
+                throw new InvalidOperationException("Could not connect to " + selected.Name +
+                    ". Allow this Windows account in the primary computer's SQL Server. " +
+                    (lastError == null ? "" : lastError.Message));
             }); };
             networkSettings.Click += delegate { check(() => {
                 Process.Start(new ProcessStartInfo("ms-settings:network") { UseShellExecute = true });
             }); };
             refreshAddresses.Click += delegate { check(() => ipAddresses.Text = LocalIPv4Addresses()); };
+            if (!viewer) shareStatus.Text = UpdateDiscovery();
             networkPanel.Controls.AddRange(new Control[] {
                 Caption(InstallationMode + " installation · SQL Server address"),
                 address, Caption("For a LAN connection, enter tcp:192.168.1.50,51433 using your server’s IP and port."),
-                SettingsButtons(test, save), result, Caption("This computer’s IPv4 addresses"), ipAddresses,
+                SettingsButtons(test, save), result,
+                share, shareStatus,
+                find, discovered, connectFound,
+                Caption("This computer’s IPv4 addresses"), ipAddresses,
                 SettingsButtons(networkSettings, refreshAddresses),
                 Caption("In Windows, open the active adapter and edit IP assignment to set a static address.")
             });
@@ -456,6 +557,23 @@ sealed partial class Inventory : Form
         return row;
     }
 
+    string UpdateDiscovery()
+    {
+        if (viewer) return "";
+        if (discovery != null) { discovery.Dispose(); discovery = null; }
+        if (!shareServer)
+            return "Server sharing is off. Other Parts Shed computers cannot find this computer.";
+        string[] addresses;
+        try { addresses = ServerDiscovery.ShareAddresses(server); }
+        catch (Exception error) { return "Could not read the network settings to share this server: " + error.Message; }
+        if (addresses.Length == 0)
+            return "This server has no reachable address to share. Enable TCP/IP on its SQL Server instance with a fixed port, allow that port in Windows Firewall, then click Save connection.";
+        discovery = DiscoveryResponder.TryStart(Environment.MachineName, addresses);
+        if (discovery == null)
+            return "Parts Shed could not listen for other computers. Allow Parts Shed in Windows Firewall for private networks, then restart Parts Shed.";
+        return "Other Parts Shed computers on this network can find this server at " + string.Join(", ", addresses) + ".";
+    }
+
     static string LocalIPv4Addresses()
     {
         var addresses = NetworkInterface.GetAllNetworkInterfaces()
@@ -495,12 +613,21 @@ sealed partial class Inventory : Form
         }
     }
 
+    static Image BrandMark()
+    {
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("PartsShed.shed.png"))
+        {
+            if (stream == null) return null;
+            using (var image = Image.FromStream(stream)) return new Bitmap(image, new Size(26, 26));
+        }
+    }
+
     static ToolStripButton ToolbarButton(string text, string glyph)
     {
         var image = new Bitmap(24, 24);
         using (var graphics = Graphics.FromImage(image))
         using (var font = new Font("Segoe MDL2 Assets", 17, GraphicsUnit.Pixel))
-        using (var brush = new SolidBrush(Color.FromArgb(29, 105, 78)))
+        using (var brush = new SolidBrush(Color.FromArgb(20, 82, 62)))
         using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         {
             graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;

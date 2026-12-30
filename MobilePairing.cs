@@ -19,73 +19,114 @@ sealed partial class Inventory
 
     TabPage CreateMobilePairingPage()
     {
-        var page = new TabPage("Mobile pairing");
+        var page = new TabPage("Bind phone");
         var panel = SettingsPanel(page);
+        var status = new Label { AutoSize = true, MaximumSize = new Size(600, 0), Font = new Font("Segoe UI", 10, FontStyle.Bold) };
         var address = new TextBox { Width = 420, MaxLength = 255, AccessibleName = "Mobile API address" };
-        var key = new TextBox { Width = 420, MaxLength = 256, UseSystemPasswordChar = true, AccessibleName = "Access key" };
+        var key = new TextBox { Width = 420, MaxLength = 256, UseSystemPasswordChar = true, AccessibleName = "Lookup access key" };
+        var allowEdit = new CheckBox { Text = "Allow the phone to change parts and stock", AutoSize = true, AccessibleName = "Allow phone editing" };
+        var editKey = new TextBox { Width = 420, MaxLength = 256, UseSystemPasswordChar = true, Enabled = false, AccessibleName = "Editing key" };
         var load = new Button { Text = "Load running server", AutoSize = true };
-        var show = new Button { Text = "Show pairing QR", AutoSize = true };
-        var role = new ComboBox { Width = 110, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Access level" };
-        var message = new Label { AutoSize = true, MaximumSize = new Size(555, 0) };
-        var picture = new PictureBox { Size = new Size(250, 250), SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "Mobile pairing QR code" };
-        MobileServerSession session = null;
+        var show = new Button { Text = "Show QR code", AutoSize = true };
+        var copy = new Button { Text = "Copy code", AutoSize = true, Enabled = false };
+        var message = new Label { AutoSize = true, MaximumSize = new Size(600, 0) };
+        var picture = new PictureBox { Size = new Size(320, 320), SizeMode = PictureBoxSizeMode.Zoom, AccessibleName = "Phone binding QR code" };
+        string code = null;
+        bool loading = false;
 
         Action clear = () => {
+            code = null;
+            copy.Enabled = false;
             var oldImage = picture.Image;
             picture.Image = null;
             picture.Visible = false;
             if (oldImage != null) oldImage.Dispose();
         };
-        Action loadServer = () => {
-            clear();
-            session = ReadMobileSession();
-            role.Items.Clear();
-            role.Enabled = session != null;
-            if (session != null)
-            {
-                address.Text = session.Address;
-                role.Items.Add("Viewer");
-                if (session.EditorKey.Length > 0) role.Items.Add("Editor");
-                role.SelectedIndex = 0;
-                message.Text = "Choose an access level, then show the QR code.";
-            }
-            else
-            {
-                address.Clear();
-                key.Clear();
-                message.Text = "Start the inventory API or enter its address and an issued access key.";
-            }
-        };
-        role.SelectedIndexChanged += delegate {
-            if (session != null && role.SelectedIndex >= 0)
-                key.Text = role.SelectedIndex == 0 ? session.ViewerKey : session.EditorKey;
-        };
-        address.TextChanged += delegate { clear(); };
-        key.TextChanged += delegate { clear(); };
-        load.Click += delegate { loadServer(); };
-        show.Click += delegate {
+        Action render = () => {
             clear();
             try
             {
-                var profile = new PairingProfile(address.Text.Trim(), key.Text.Trim());
+                string editing = allowEdit.Checked ? editKey.Text.Trim() : "";
+                if (allowEdit.Checked && editing.Length == 0)
+                    throw new FormatException("Enter the editing key from the inventory API, or clear the editing option.");
+                var profile = new PairingProfile(address.Text.Trim(), key.Text.Trim(), editing.Length == 0 ? null : editing);
+                code = profile.ToCode();
                 picture.Image = RenderPairingQr(profile);
                 picture.Visible = true;
-                message.Text = "On Android, open Settings and tap Scan pairing QR. Share the code only with the intended user.";
+                copy.Enabled = true;
+                message.Text = "Scan this QR code in the Parts Shed phone app under Settings → Bind with QR code. The phone saves the connection and syncs by itself. Share the code only with the intended user.";
                 panel.ScrollControlIntoView(picture);
             }
             catch (FormatException error) { message.Text = error.Message; }
         };
+        Action loadServer = () => {
+            loading = true;
+            try
+            {
+                clear();
+                MobileServerSession session = ReadMobileSession();
+                bool hasEditor = session != null && session.EditorKey.Length > 0;
+                allowEdit.Checked = hasEditor;
+                editKey.Enabled = hasEditor;
+                if (session != null)
+                {
+                    address.Text = session.Address;
+                    key.Text = session.ViewerKey;
+                    editKey.Text = session.EditorKey;
+                    status.Text = "Running server found on this computer.";
+                    status.ForeColor = Color.FromArgb(20, 82, 62);
+                }
+                else
+                {
+                    address.Clear();
+                    key.Clear();
+                    editKey.Clear();
+                    status.Text = "No running server found.";
+                    status.ForeColor = Color.FromArgb(138, 83, 0);
+                }
+            }
+            finally { loading = false; }
+            if (session != null)
+            {
+                render();
+            }
+            else
+            {
+                message.Text = "Start the inventory API on this computer and click Load running server. Or enter the address and keys below. For automatic loading, start the API with Inventory__PairingAddress set to its reachable HTTPS address.";
+            }
+        };
+        address.TextChanged += delegate { if (!loading) clear(); };
+        key.TextChanged += delegate { if (!loading) clear(); };
+        editKey.TextChanged += delegate { if (!loading) clear(); };
+        allowEdit.CheckedChanged += delegate {
+            if (loading) return;
+            editKey.Enabled = allowEdit.Checked;
+            if (picture.Visible) render();
+        };
+        load.Click += delegate { loadServer(); };
+        show.Click += delegate { render(); };
+        copy.Clicked += delegate {
+            if (code == null) return;
+            try
+            {
+                Clipboard.SetText(code);
+                message.Text = "Pairing code copied. Use Paste pairing code in the phone app Settings if QR scanning is not possible.";
+            }
+            catch (Exception error) { message.Text = "Could not copy the code: " + error.Message; }
+        };
         page.VisibleChanged += delegate { if (!page.Visible) clear(); };
         page.Disposed += delegate { clear(); };
-        var inputs = new TableLayoutPanel { Width = 555, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2, RowCount = 2 };
+        var inputs = new TableLayoutPanel { Width = 600, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2, RowCount = 3 };
         inputs.Controls.Add(Caption("API address"), 0, 0);
         inputs.Controls.Add(address, 1, 0);
         inputs.Controls.Add(Caption("Access key"), 0, 1);
         inputs.Controls.Add(key, 1, 1);
+        inputs.Controls.Add(Caption("Editing key"), 0, 2);
+        inputs.Controls.Add(editKey, 1, 2);
         var actions = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
-        actions.Controls.AddRange(new Control[] { load, role, show });
-        panel.Controls.AddRange(new Control[] { inputs, actions, message, picture });
+        actions.Controls.AddRange(new Control[] { load, allowEdit, show, copy });
+        panel.Controls.AddRange(new Control[] { status, inputs, actions, message, picture });
         loadServer();
         return page;
     }

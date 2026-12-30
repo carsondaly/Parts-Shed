@@ -4,21 +4,33 @@ namespace FarmInventory.Mobile;
 
 public sealed partial class InventoryPage
 {
-    async Task ShowStockAsync(bool outgoing)
+    async Task ShowStockAsync(bool outgoing, PartSnapshot? initial = null)
     {
         var queue = new List<StockLine>();
+        if (initial is not null) queue.Add(new StockLine(initial.Id, 1, null));
         var requestId = Guid.NewGuid();
         var awaitingRetry = false;
         var busy = false;
-        var searchBox = new SearchBar { Placeholder = "Find a part to add" };
+        var searchBox = new SearchBar { Placeholder = "Find a part to add", BackgroundColor = Colors.White, TextColor = Ink, PlaceholderColor = Muted, FontSize = 15 };
         var found = Stack(4);
         var lines = Stack(8);
         var scan = SecondaryButton("Scan barcode");
         var create = SecondaryButton("Add new part");
+        create.IsVisible = !outgoing;
         var confirm = PrimaryButton(outgoing ? "Confirm stock use" : "Confirm receipt");
         var hint = Text("", 14, Muted);
-        var page = FormPage(outgoing ? "Use stock" : "Receive stock",
-            outgoing ? scan : Row(scan, create), searchBox, found, Text("Queued parts", 18, Ink, true), lines, hint, confirm);
+        var body = Stack(10,
+            Text(outgoing ? "Add the parts you are pulling, set each quantity, then confirm." : "Add the parts you received, set each quantity, then confirm.",
+                13, Muted),
+            Stack(8, scan, create), searchBox, found, Text("Queued parts", 16, Ink, true), lines, hint);
+        body.Padding = new Thickness(16, 12, 16, 16);
+        var footer = new Grid { Padding = new Thickness(16, 8, 16, 12), BackgroundColor = Paper };
+        footer.Add(confirm);
+        var layout = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+        layout.Add(new ScrollView { Content = body });
+        layout.Add(footer, 0, 1);
+        var page = new ContentPage { Title = outgoing ? "Use stock" : "Receive stock", SafeAreaEdges = SafeAreaEdges.All,
+            BackgroundColor = Paper, Content = layout };
 
         void Render()
         {
@@ -27,19 +39,21 @@ public sealed partial class InventoryPage
             {
                 var part = inventory.Snapshot?.Parts.FirstOrDefault(item => item.Id == line.PartId);
                 var machine = inventory.Snapshot?.Equipment.FirstOrDefault(item => item.Id == line.EquipmentId);
-                var label = Text($"{part?.Number ?? $"Part {line.PartId}"} · {line.Quantity:N0} units", 15, Ink, true);
-                var edit = SecondaryButton("Edit line");
+                var label = Text(part?.Number ?? $"Part {line.PartId}", 16, Ink, true);
+                var detail = Text(part?.Description ?? "", 13, Muted);
+                var quantity = Text($"{line.Quantity:N0} unit{(line.Quantity == 1 ? "" : "s")}", 15, Green, true);
+                var edit = SecondaryButton("Edit");
                 var remove = SecondaryButton("Remove");
                 edit.IsEnabled = remove.IsEnabled = !busy && !awaitingRetry;
                 edit.Clicked += async (_, _) => await EditLineAsync(line);
                 remove.Clicked += (_, _) => { queue.Remove(line); Render(); };
-                var content = Stack(6, label);
-                if (machine is not null) content.Children.Add(Text(machine.DisplayName, 14, Muted));
+                var content = Stack(4, label, detail, quantity);
+                if (machine is not null) content.Children.Add(Text("For " + machine.DisplayName, 14, Ink));
                 content.Children.Add(Row(edit, remove));
                 lines.Children.Add(Card(content));
             }
             hint.Text = queue.Count == 0 ? "Search or scan parts to start the batch."
-                : $"{queue.Count} lines · {queue.Sum(line => (long)line.Quantity):N0} units";
+                : $"{queue.Count} line{(queue.Count == 1 ? "" : "s")} · {queue.Sum(line => (long)line.Quantity):N0} units";
             if (awaitingRetry) hint.Text += "\nThe last attempt could not be confirmed. Retry this same batch after reconnecting.";
             confirm.Text = awaitingRetry ? "Retry this batch" : outgoing ? "Confirm stock use" : "Confirm receipt";
             confirm.IsEnabled = queue.Count > 0 && !busy;
@@ -54,14 +68,17 @@ public sealed partial class InventoryPage
             var term = searchBox.Text?.Trim() ?? "";
             var parts = inventory.Snapshot?.Parts ?? [];
             var matching = parts.Where(part => Matches(part, term)).Take(9).ToArray();
-            foreach (var part in matching.Take(8))
+            if (term.Length > 0 || queue.Count == 0)
             {
-                var item = SecondaryButton($"{part.Number} · {part.Description}");
-                item.Clicked += (_, _) => QueuePart(part);
-                found.Children.Add(item);
+                foreach (var part in matching.Take(8))
+                {
+                    var item = SecondaryButton($"{part.Number} · {part.Description}");
+                    item.Clicked += (_, _) => QueuePart(part);
+                    found.Children.Add(item);
+                }
+                if (matching.Length > 8) found.Children.Add(Text("Refine the search to see more parts.", 13, Muted));
+                if (matching.Length == 0 && term.Length > 0) found.Children.Add(Text("No matching parts.", 13, Muted));
             }
-            if (matching.Length > 8) found.Children.Add(Text("Refine the search to see more parts.", 13, Muted));
-            if (matching.Length == 0) found.Children.Add(Text("No matching parts.", 13, Muted));
         }
 
         void QueuePart(PartSnapshot part)
@@ -77,7 +94,8 @@ public sealed partial class InventoryPage
         {
             var amount = Input(line.Quantity.ToString(), keyboard: Keyboard.Numeric);
             var machines = Compatible(line.PartId);
-            var destination = new Picker { ItemsSource = new[] { "Unassigned" }.Concat(machines.Select(item => item.DisplayName)).ToList() };
+            var destination = new Picker { Title = "Unassigned", TextColor = Ink, BackgroundColor = Colors.White };
+            destination.ItemsSource = new[] { "Unassigned" }.Concat(machines.Select(item => item.DisplayName)).ToList();
             var current = machines.FindIndex(item => item.Id == line.EquipmentId);
             destination.SelectedIndex = current + 1;
             var update = PrimaryButton("Update line");

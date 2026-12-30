@@ -42,8 +42,12 @@ public sealed class MobileInventory
 
     internal async Task<ServerProfile?> ProfileAsync()
     {
-        var value = await SecureStorage.Default.GetAsync(ProfileKey);
-        return value is null ? null : JsonSerializer.Deserialize(value, InventoryJson.Default.ServerProfile);
+        string? value;
+        try { value = await SecureStorage.Default.GetAsync(ProfileKey); }
+        catch (Exception) { return null; }
+        if (value is null) return null;
+        try { return JsonSerializer.Deserialize(value, InventoryJson.Default.ServerProfile); }
+        catch (JsonException) { return null; }
     }
 
     internal async Task SaveProfileAsync(string address, string key)

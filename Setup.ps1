@@ -60,6 +60,7 @@ function Install-Inventory([string] $installMode, [string] $instance) {
         $shell = New-Object -ComObject WScript.Shell
         $shortcut = $shell.CreateShortcut((Join-Path $programs 'Parts Shed.lnk'))
         $shortcut.TargetPath = Join-Path $installedPath 'FarmInventory.exe'
+        $shortcut.IconLocation = $shortcut.TargetPath + ',0'
         $shortcut.WorkingDirectory = $installedPath
         $shortcut.Save()
         $previousPath = Join-Path $programs 'Farm Parts Inventory.lnk'
@@ -91,11 +92,11 @@ $layout.Padding = New-Object Windows.Forms.Padding(16)
 $form.Controls.Add($layout)
 
 $primary = New-Object Windows.Forms.RadioButton
-$primary.Text = 'Primary - Initialize the shared inventory database'
+$primary.Text = 'Server - This computer stores the shared inventory'
 $primary.AutoSize = $true
 $primary.Checked = $initialMode -eq 'Primary'
 $viewer = New-Object Windows.Forms.RadioButton
-$viewer.Text = 'Viewer - Connect to an existing inventory'
+$viewer.Text = 'No server - Connect to a server computer'
 $viewer.AutoSize = $true
 $viewer.Checked = $initialMode -eq 'Viewer'
 $label = New-Object Windows.Forms.Label
@@ -109,7 +110,7 @@ $hint = New-Object Windows.Forms.Label
 $hint.Width = 460
 $hint.Height = 42
 $primaryHint = 'Install SQL Server Express first. Use a Windows account that can create the database.'
-$viewerHint = 'Enter the primary computer and instance, or its TCP address and port.'
+$viewerHint = 'Enter the server computer address and instance, or its TCP address and port.'
 $hint.Text = if ($viewer.Checked) { $viewerHint } else { $primaryHint }
 $viewer.Add_CheckedChanged({
     if ($viewer.Checked) {

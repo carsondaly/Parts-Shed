@@ -10,8 +10,8 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>Parts Shed</ApplicationTitle>
     <ApplicationId>com.farmparts.inventory</ApplicationId>
-    <ApplicationDisplayVersion>1.4.0</ApplicationDisplayVersion>
-    <ApplicationVersion>3</ApplicationVersion>
+    <ApplicationDisplayVersion>1.5.0</ApplicationDisplayVersion>
+    <ApplicationVersion>4</ApplicationVersion>
     <PartsShedDistributionChannel Condition="'$(PartsShedDistributionChannel)' == ''">github</PartsShedDistributionChannel>
     <DefineConstants Condition="'$(PartsShedDistributionChannel)' == 'store'">$(DefineConstants);PARTS_SHED_STORE</DefineConstants>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
@@ -27,5 +27,10 @@
     <PackageReference Include="ZXing.Net.Maui.Controls" Version="0.10.4" />
     <PackageReference Include="sqlite-net-base" Version="1.9.172" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#0F4433" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#FBF8EF" BaseSize="128,128" />
+    <MauiImage Include="Resources\Images\shed_mark.svg" BaseSize="32,32" />
   </ItemGroup>
 </Project>

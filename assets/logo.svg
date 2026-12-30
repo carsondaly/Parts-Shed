@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 170" role="img" aria-label="Parts Shed">
+  <g transform="translate(14 14)">
+  <polygon points="6,56 60,12 114,56 114,72 60,28 6,72" fill="#14523E"/>
+  <polygon points="22,65 60,34 98,65 98,106 22,106" fill="#14523E"/>
+  <polygon points="40,80 50,62.7 70,62.7 80,80 70,97.3 50,97.3" fill="#FBF8EF"/>
+  <circle cx="60" cy="80" r="7.5" fill="#C68A1E"/>
+    <text x="140" y="97" font-family="Poppins, 'Segoe UI', Arial, sans-serif" font-size="72" font-weight="700" fill="#14523E">Parts Shed</text>
+  </g>
+</svg>

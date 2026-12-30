@@ -4,8 +4,9 @@ The Android app uses the Windows inventory through the Farm Inventory API. Insta
 
 ## What is available
 
-- Search by part number, description, barcode, or bin. Filter parts by compatible equipment and open saved part links.
-- Scan a barcode using the phone camera. Barcode lookup works against the cached inventory.
+- Search by part number, description, barcode, or bin. Filter parts by compatible equipment and open saved part links. Each result shows the on-hand count, the bin, the number of fitting machines, and a **Reorder** badge when stock is low.
+- Open a part to see its stock, bin, barcode, and the equipment it fits. From there, **Use stock** starts a stock pull with that part already queued.
+- Scan a barcode from the search bar or from a stock batch. The scanner shows a frame, a flashlight button, and **Type code** for a manual entry when the camera cannot read a label. Barcode lookup works against the cached inventory.
 - Sync a read-only SQLite snapshot of parts, equipment, fitment, balances, and stock history. The app shows the snapshot time and server. A failed sync leaves the last successful copy in place.
 - With an editor key and a server connection, add, edit, and remove active parts and equipment. A part must have zero stock before removal. Removed records are archived so historical movements remain available. Their identifiers stay reserved.
 - Receive or use stock in batches, choose quantities, and assign usage to compatible equipment. Repeated scans add units. Receipts can register a new catalog part before adding it to a batch. A batch that exceeds available stock is rolled back in full.
@@ -28,12 +29,16 @@ Android is the supported target for this first build. The shared records and MAU
 
 Omit **-EnableEditing** to preview lookup only. The script generates new keys each time it starts.
 
-## Pair with a QR code
+## Bind with one QR code (server mode)
 
-1. Start the inventory API. In the Windows Primary app, open **Settings → Mobile pairing** and choose **Load running server**. Select **Viewer** or **Editor**, then click **Show pairing QR**. For an API running under a different Windows account, enter its address and issued key in this window.
-2. In Android, open **Settings → Scan pairing QR**. Scan the desktop code and tap **Save and sync**.
+Server mode connects the phone to the server computer. Standalone mode, planned for a later build, does not use a QR code.
 
-The QR contains the server address and access key. Show it only to the intended user. The emulator launcher supplies a loopback test address. For a physical phone, use the HTTPS LAN address described below. A Windows LAN API can publish its current keys to the desktop app by setting **Inventory__PairingAddress** to its reachable HTTPS URL before startup.
+1. Start the inventory API on the server computer. In the Windows Primary app, open **Settings → Bind phone**. The page finds the running server, shows the address and keys, and draws one QR code. Keep **Allow the phone to change parts and stock** checked if the phone needs editing; clear it for lookup only.
+2. If the page says **No running server found**, click **Load running server** again after the API starts, or type the API address, access key, and optional editing key, then click **Show QR code**. For automatic loading, start the API with **Inventory__PairingAddress** set to its reachable HTTPS address.
+3. In Android, open **Settings → Bind with QR code**. Scan the desktop code. The app saves the connection and syncs by itself. No other steps are needed.
+4. If a phone cannot scan the screen, click **Copy code** on the computer, copy the text to the phone, then tap **Settings → Paste pairing code** in the app.
+
+The QR contains the server address and, when allowed, both the lookup and editing keys. Show it only to the intended user. The emulator launcher supplies a loopback test address. For a physical phone, use the HTTPS LAN address described below. A Windows LAN API can publish its current keys to the desktop app by setting **Inventory__PairingAddress** to its reachable HTTPS URL before startup.
 
 For a command-line-only installation, use the .NET 10 SDK from the **Mobile** directory. Install the workload with **dotnet workload install maui-android**. The project supports the standard Android SDK locations and the **AndroidSdkDirectory** and **JavaSdkDirectory** build properties for a custom SDK or JDK location.
 

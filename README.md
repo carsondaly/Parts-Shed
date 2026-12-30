@@ -1,3 +1,5 @@
+<img src="assets/logo.png" alt="Parts Shed" width="440">
+
 # Parts Shed
 
 Parts Shed tracks parts, filters, and equipment inventory for farms and equipment shops. Look up a part by barcode or machine, see what’s on hand, and track receipts and usage.
@@ -14,4 +16,4 @@ Parts Shed tracks parts, filters, and equipment inventory for farms and equipmen
 - [Android build, server configuration, and QR pairing](Mobile/README.md)
 - [Project layout and development status](docs/development.md)
 
-Download the Windows installer bundle and signed Android testing APKs from [GitHub Releases](https://github.com/carsondaly/Parts-Shed/releases/latest).
+Download the Windows installer (**Parts-Shed-Windows-Setup.exe**) and signed Android testing APKs from [GitHub Releases](https://github.com/carsondaly/Parts-Shed/releases/latest).

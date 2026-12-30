@@ -12,9 +12,13 @@ if (-not (Test-Path -LiteralPath $qrLibrary -PathType Leaf)) {
     }
 }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
-& $compiler /nologo /target:winexe /optimize+ "/out:$output\FarmInventory.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Data.dll /reference:System.Security.dll /reference:System.Net.Http.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Runtime.Serialization.dll "/reference:$qrLibrary" "$PSScriptRoot\Inventory.cs" "$PSScriptRoot\MobilePairing.cs" "$PSScriptRoot\WindowsUpdates.cs" "$PSScriptRoot\Mobile\Shared\PairingProfile.cs" "$PSScriptRoot\Mobile\Shared\ReleaseUpdates.cs"
+& $compiler /nologo /target:winexe /optimize+ "/out:$output\FarmInventory.exe" "/win32icon:$PSScriptRoot\assets\PartsShed.ico" "/resource:$PSScriptRoot\assets\shed.png,PartsShed.shed.png" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Data.dll /reference:System.Security.dll /reference:System.Net.Http.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Runtime.Serialization.dll "/reference:$qrLibrary" "$PSScriptRoot\Inventory.cs" "$PSScriptRoot\MobilePairing.cs" "$PSScriptRoot\ServerDiscovery.cs" "$PSScriptRoot\WindowsUpdates.cs" "$PSScriptRoot\Mobile\Shared\PairingProfile.cs" "$PSScriptRoot\Mobile\Shared\ReleaseUpdates.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
 Copy-Item -LiteralPath @("$PSScriptRoot\Setup.ps1", "$PSScriptRoot\Setup.cmd", "$PSScriptRoot\Database.sql") -Destination $output -Force
 Copy-Item -LiteralPath "$PSScriptRoot\docs\windows.md" -Destination "$output\README.md" -Force
 Copy-Item -LiteralPath $qrLibrary -Destination $output -Force
+$bundle = Join-Path $output 'Parts-Shed-Windows-Setup.zip'
+if (Test-Path -LiteralPath $bundle -PathType Leaf) { Remove-Item -LiteralPath $bundle -Force }
+$bundleFiles = @('FarmInventory.exe', 'QRCoder.dll', 'Database.sql', 'Setup.ps1', 'Setup.cmd', 'README.md') | ForEach-Object { Join-Path $output $_ }
+Compress-Archive -LiteralPath $bundleFiles -DestinationPath $bundle
 Write-Output $output

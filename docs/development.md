@@ -2,9 +2,11 @@
 
 | Path | Purpose |
 | --- | --- |
-| `Inventory.cs`, `MobilePairing.cs` | Windows desktop UI, inventory workflows, and mobile pairing QR codes |
+| `Inventory.cs`, `MobilePairing.cs` | Windows desktop UI, inventory workflows, and the single-QR phone binding in Settings |
+| `ServerDiscovery.cs` | Local-network discovery so a Viewer computer can find the Primary SQL Server |
+| `assets`, `Mobile/App/Resources` | Parts Shed logo, shed mark, desktop icon, app icon, and splash screen |
 | `Database.sql` | SQL Server schema and upgrades run by Primary setup |
-| `Build.ps1`, `Setup.ps1`, `Setup.cmd` | Desktop build and Primary or Viewer installation |
+| `Build.ps1`, `Build-Installer.ps1`, `Test-WindowsBuild.ps1`, `Setup.ps1`, `Setup.cmd`, `installer` | Desktop build, exe installer build (Inno Setup), Windows installer tests, and Server or No server installation |
 | `Mobile/App` | .NET MAUI Android app |
 | `Mobile/Server` | ASP.NET Core API that connects the mobile app to the Primary database |
 | `Mobile/Shared` | Shared inventory and pairing data formats |
@@ -21,4 +23,15 @@ iPhone has project scaffolding and still needs build and device validation. A st
 
 ## Release conventions
 
-Keep the Windows assembly version and Android display version aligned with the GitHub tag **vMAJOR.MINOR.PATCH**, and increment Android's application version code. Upload the setup zip as **Parts-Shed-Windows-Setup.zip** and the signed APKs as **Parts-Shed-Android-arm64.apk** and **Parts-Shed-Android-x64.apk**. The apps check the latest published, stable release. Include all three assets before making a release available to the updater.
+Keep the Windows assembly version and Android display version aligned with the GitHub tag **vMAJOR.MINOR.PATCH**, and increment Android's application version code. Upload the Windows installer as **Parts-Shed-Windows-Setup.exe**, the update bundle as **Parts-Shed-Windows-Setup.zip**, and the signed APKs as **Parts-Shed-Android-arm64.apk** and **Parts-Shed-Android-x64.apk**. The apps check the latest published, stable release. Include all four assets before making a release available to the updater.
+
+Push a tag such as **v1.5.0** to run **.github/workflows/release.yml**. The workflow builds the Windows app, the exe installer (Inno Setup), the update zip, and both signed APKs on Windows runners, then publishes a GitHub release with all four assets. Add these repository secrets for Android signing before the first tagged build:
+
+- `ANDROID_KEYSTORE_BASE64`: the base64 text of the existing testing keystore file. Do not store the keystore in the repository.
+- `ANDROID_KEYSTORE_PASSWORD`: the keystore password.
+- `ANDROID_KEY_ALIAS`: the key alias.
+- `ANDROID_KEY_PASSWORD`: the key password.
+
+Reuse the existing testing keystore so phones with the current testing build can install the new APK in place.
+
+For a manual Windows build, run **Build.ps1**, then **Build-Installer.ps1 -SkipBuild**. Both write to **dist**.

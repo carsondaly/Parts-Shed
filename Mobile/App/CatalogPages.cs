@@ -75,9 +75,11 @@ public sealed partial class InventoryPage
             var term = find.Text?.Trim() ?? "";
             foreach (var machine in (inventory.Snapshot?.Equipment ?? []).Where(item => $"{item.Name} {item.Make} {item.Model}".Contains(term, StringComparison.OrdinalIgnoreCase)))
             {
-                var row = SecondaryButton(machine.DisplayName);
-                row.Clicked += async (_, _) => await ShowEquipmentEditorAsync(machine);
-                items.Children.Add(row);
+                var card = Card(Text(machine.DisplayName, 15, Ink, true));
+                var tap = new TapGestureRecognizer();
+                tap.Tapped += async (_, _) => await ShowEquipmentEditorAsync(machine);
+                card.GestureRecognizers.Add(tap);
+                items.Children.Add(card);
             }
             if (items.Children.Count == 0) items.Children.Add(Text("No matching equipment.", 14, Muted));
         }

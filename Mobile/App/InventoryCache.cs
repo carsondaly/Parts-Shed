@@ -16,8 +16,15 @@ internal sealed class InventoryCache(string path)
         await database.CreateTableAsync<InventoryCacheRow>();
         var stored = await database.FindAsync<InventoryCacheRow>(1);
         if (stored is null) return null;
-        var snapshot = JsonSerializer.Deserialize(stored.Payload, InventoryJson.Default.InventorySnapshot);
-        return snapshot is null ? null : new CachedSnapshot(stored.Source, snapshot with { CanEdit = false });
+        InventorySnapshot? snapshot;
+        try { snapshot = JsonSerializer.Deserialize(stored.Payload, InventoryJson.Default.InventorySnapshot); }
+        catch (JsonException) { snapshot = null; }
+        if (snapshot is null)
+        {
+            await database.DeleteAsync<InventoryCacheRow>(1);
+            return null;
+        }
+        return new CachedSnapshot(stored.Source, snapshot with { CanEdit = false });
     }
 
     internal async Task SaveAsync(string source, InventorySnapshot snapshot)
