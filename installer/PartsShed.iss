@@ -43,11 +43,24 @@ Filename: "{app}\FarmInventory.exe"; Description: "Open Parts Shed"; Flags: nowa
 var
   ModePage: TInputOptionWizardPage;
   SqlPage: TInputQueryWizardPage;
+  SqlTermsPage: TInputOptionWizardPage;
+  SqlProgress: TOutputProgressWizardPage;
+
+procedure OpenSqlTerms(Sender: TObject);
+var
+  ErrorCode: Integer;
+begin
+  if not ShellExec('open',
+    'https://www.microsoft.com/content/dam/microsoft/usetm/documents/sql-server/sql-server-2022-developer-express-evaluation/retail-packaged/SQLServer2022_SQLServer2022DeveloperExpressEvaluation_English.pdf',
+    '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode) then
+    MsgBox('Open https://aka.ms/useterms in your browser to review the Microsoft license terms.', mbInformation, MB_OK);
+end;
 
 procedure InitializeWizard;
 var
   Mode, Server: String;
   SavedConnection: TArrayOfString;
+  TermsButton: TNewButton;
 begin
   Mode := Trim(ExpandConstant('{param:mode|}'));
   Server := Trim(ExpandConstant('{param:server|}'));
@@ -82,6 +95,20 @@ begin
     SqlPage.Values[0] := Server
   else
     SqlPage.Values[0] := 'lpc:.\SQLEXPRESS';
+  SqlTermsPage := CreateInputOptionPage(SqlPage.ID, 'SQL Server Express',
+    'Install the database engine required by Parts Shed.',
+    'Setup will download Microsoft SQL Server 2022 Express. An internet connection and Windows administrator approval are required.',
+    False, False);
+  SqlTermsPage.Add('I accept the Microsoft SQL Server 2022 Express license terms.');
+  SqlTermsPage.Values[0] := ExpandConstant('{param:acceptsqlserverlicenseterms|}') = '1';
+  TermsButton := TNewButton.Create(SqlTermsPage);
+  TermsButton.Parent := SqlTermsPage.Surface;
+  TermsButton.Top := SqlTermsPage.CheckListBox.Top + ScaleY(45);
+  TermsButton.Width := ScaleX(210);
+  TermsButton.Caption := 'View Microsoft license terms';
+  TermsButton.OnClick := @OpenSqlTerms;
+  SqlProgress := CreateOutputProgressPage('Installing SQL Server Express',
+    'Setup is downloading and installing the database engine.');
 end;
 
 function GetMode(Param: String): String;
@@ -97,11 +124,28 @@ begin
   Result := Trim(SqlPage.Values[0]);
 end;
 
+function NeedsSqlExpress: Boolean;
+begin
+  Result := (GetMode('') = 'Primary') and (CompareText(GetServer(''), 'lpc:.\SQLEXPRESS') = 0) and
+    not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\MSSQL$SQLEXPRESS');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = SqlTermsPage.ID) and (WizardSilent or not NeedsSqlExpress);
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   Server: String;
 begin
   Result := True;
+  if (CurPageID = SqlTermsPage.ID) and not SqlTermsPage.Values[0] then
+  begin
+    MsgBox('Accept the Microsoft license terms to install SQL Server Express, or go back and choose an existing SQL Server instance.', mbInformation, MB_OK);
+    Result := False;
+    Exit;
+  end;
   if CurPageID = SqlPage.ID then
   begin
     Server := GetServer('');
@@ -123,6 +167,7 @@ var
   ResultCode: Integer;
   Parameters, ResultPath: String;
   Details: TArrayOfString;
+  InstallingSql: Boolean;
 begin
   Result := '';
   if GetServer('') = '' then
@@ -130,7 +175,19 @@ begin
     Result := 'Enter the SQL Server instance or address before continuing.';
     Exit;
   end;
+  InstallingSql := NeedsSqlExpress;
+  if InstallingSql and not SqlTermsPage.Values[0] then
+  begin
+    Result := 'SQL Server Express is required. Review and accept the Microsoft license terms in interactive setup, or use /ACCEPTSQLSERVERLICENSETERMS=1 after accepting them for a silent install.';
+    Exit;
+  end;
+  if InstallingSql and not WizardSilent then
+  begin
+    SqlProgress.SetText('Installing Microsoft SQL Server Express', 'Approve the Windows administrator prompt when it appears.');
+    SqlProgress.Show;
+  end;
   try
+   try
     ExtractTemporaryFile('Setup.ps1');
     ExtractTemporaryFile('Database.sql');
     ExtractTemporaryFile('FarmInventory.exe');
@@ -143,6 +200,8 @@ begin
       '" -ResultPath "' + ResultPath + '"';
     if ExpandConstant('{param:skipshortcut|}') = '1' then
       Parameters := Parameters + ' -SkipShortcut';
+    if SqlTermsPage.Values[0] then
+      Parameters := Parameters + ' -AcceptSqlServerLicenseTerms';
     if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'), Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     begin
       Result := 'Could not start Windows PowerShell to install Parts Shed.';
@@ -159,7 +218,11 @@ begin
     begin
       Result := 'Parts Shed setup exited before it could report a reason. Windows PowerShell exit code: ' + IntToStr(ResultCode) + '.';
     end;
-  except
-    Result := GetExceptionMessage;
+   except
+     Result := GetExceptionMessage;
+   end;
+  finally
+    if InstallingSql and not WizardSilent then
+      SqlProgress.Hide;
   end;
 end;

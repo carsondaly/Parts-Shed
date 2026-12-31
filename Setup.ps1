@@ -4,7 +4,8 @@ param(
     [string] $InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\FarmPartsInventory'),
     [switch] $SkipShortcut,
     [int] $WaitForProcessId,
-    [string] $ResultPath
+    [string] $ResultPath,
+    [switch] $AcceptSqlServerLicenseTerms
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,6 +23,99 @@ if ($WaitForProcessId) {
     if ($env:FARM_INVENTORY_UPDATE_DIRECTORY) { $InstallDirectory = $env:FARM_INVENTORY_UPDATE_DIRECTORY }
 }
 
+function Confirm-MicrosoftSignature([string] $file) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $file
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
+        throw 'The SQL Server Express installer did not have a valid Microsoft signature.'
+    }
+}
+
+function Install-SqlExpress {
+    if (!$AcceptSqlServerLicenseTerms -or !$ResultPath) {
+        throw 'SQL Server Express is required. Run the Parts Shed Windows installer and accept the Microsoft SQL Server license terms to install it.'
+    }
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $work = New-Item -ItemType Directory -Path (Join-Path (Split-Path -Parent $ResultPath) 'SqlExpress') -Force
+    $download = Join-Path $work.FullName 'SQLEXPR_x64_ENU.exe'
+    $url = 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLEXPR_x64_ENU.exe'
+    $previousTls = [Net.ServicePointManager]::SecurityProtocol
+    try {
+        $ProgressPreference = 'SilentlyContinue'
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $download -TimeoutSec 1800
+    } catch {
+        throw "Could not download SQL Server Express from Microsoft. Check the internet connection and retry. $($_.Exception.Message)"
+    } finally {
+        [Net.ServicePointManager]::SecurityProtocol = $previousTls
+    }
+    Confirm-MicrosoftSignature $download
+
+    # Extract with the same administrator approval used for setup, in a directory only administrators can modify.
+    $signatureCheck = (Get-Command Confirm-MicrosoftSignature -CommandType Function).Definition
+    $elevated = @'
+$ErrorActionPreference = 'Stop'
+function Confirm-MicrosoftSignature {
+__SIGNATURE_CHECK__
+}
+$root = (Resolve-Path -LiteralPath $env:ProgramFiles).ProviderPath
+$work = New-Item -ItemType Directory -Path (Join-Path $root ('PartsShed-SqlSetup-' + [Guid]::NewGuid().ToString('N')))
+$stage = (Resolve-Path -LiteralPath $work.FullName).ProviderPath
+if ((Split-Path -Parent $stage) -ne $root) { throw 'Unexpected SQL Express setup directory.' }
+try {
+    $package = Join-Path $stage 'SQLEXPR_x64_ENU.exe'
+    Copy-Item -LiteralPath '__DOWNLOAD__' -Destination $package
+    Confirm-MicrosoftSignature $package
+    $media = New-Item -ItemType Directory -Path (Join-Path $stage 'media')
+    $extract = Start-Process -FilePath $package -ArgumentList @('/Q', ('/x:"' + $media.FullName + '"')) -Wait -PassThru
+    if ($extract.ExitCode -ne 0) { exit $extract.ExitCode }
+    $setup = Join-Path $media.FullName 'setup.exe'
+    Confirm-MicrosoftSignature $setup
+    $arguments = @('/Q', '/ACTION=Install', '/FEATURES=SQLEngine', '/INSTANCENAME=SQLEXPRESS',
+        '/SQLSYSADMINACCOUNTS="__INSTALLING_USER__"', '/SQLSVCSTARTUPTYPE=Automatic',
+        '/IACCEPTSQLSERVERLICENSETERMS', '/UpdateEnabled=True', '/UpdateSource=MU')
+    $install = Start-Process -FilePath $setup -WorkingDirectory $media.FullName -ArgumentList $arguments -Wait -PassThru
+    exit $install.ExitCode
+} finally {
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+}
+'@
+    # Grant access to the Parts Shed user even when another administrator answers the UAC prompt.
+    $elevated = $elevated.Replace('__SIGNATURE_CHECK__', $signatureCheck)
+    $elevated = $elevated.Replace('__INSTALLING_USER__', $identity.Replace("'", "''"))
+    $elevated = $elevated.Replace('__DOWNLOAD__', $download.Replace("'", "''"))
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($elevated))
+    try {
+        $install = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList @(
+            '-NoProfile', '-EncodedCommand', $encoded)
+    } catch {
+        throw "SQL Server Express setup could not start with administrator permissions. $($_.Exception.Message)"
+    }
+    if ($install.ExitCode -in 1641, 3010) {
+        throw 'SQL Server Express requires a restart. Restart Windows and run Parts Shed Setup again to finish.'
+    }
+    if ($install.ExitCode -ne 0) {
+        throw "SQL Server Express setup failed with exit code $($install.ExitCode). See the SQL Server Setup Bootstrap log for details."
+    }
+}
+
+function Ensure-DefaultSqlExpress {
+    $serviceName = 'MSSQL$SQLEXPRESS'
+    $express = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+    if (!$express) {
+        Install-SqlExpress
+        $express = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+        if (!$express) { throw 'SQL Server Express setup finished but did not register the SQLEXPRESS service.' }
+    }
+    if ($express.Status -eq 'Stopped') {
+        try {
+            $start = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList @('start', $serviceName) -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+            if ($start.ExitCode -notin 0, 1056) { throw "Windows service error $($start.ExitCode)." }
+        } catch { throw "Could not start the existing SQLEXPRESS service. $($_.Exception.Message)" }
+    }
+    try { $express.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(45)) }
+    catch { throw 'The SQLEXPRESS service did not start. Check Windows Services and run Parts Shed Setup again.' }
+}
+
 function Install-Inventory([string] $installMode, [string] $instance) {
     if ([string]::IsNullOrWhiteSpace($instance)) { throw 'Enter a SQL Server instance.' }
     $source = Join-Path $PSScriptRoot 'FarmInventory.exe'
@@ -34,9 +128,7 @@ function Install-Inventory([string] $installMode, [string] $instance) {
     $runningApp = Get-Process FarmInventory -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $appExecutable }
     if ($runningApp) { throw 'Close the Parts Shed desktop app, then run the installer again.' }
     if ($installMode -eq 'Primary' -and $instance -eq 'lpc:.\SQLEXPRESS') {
-        $express = Get-Service -Name 'MSSQL$SQLEXPRESS' -ErrorAction SilentlyContinue
-        if (!$express) { throw 'The default SQLEXPRESS instance is missing. Install SQL Server Express or enter the name of an existing local SQL Server instance.' }
-        if ($express.Status -ne 'Running') { throw 'The SQL Server (SQLEXPRESS) service is stopped. Start it in Windows Services and run setup again.' }
+        Ensure-DefaultSqlExpress
     }
     $options = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
     $options['Data Source'] = $instance
