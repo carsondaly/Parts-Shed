@@ -136,7 +136,7 @@ public sealed partial class InventoryPage
             try
             {
                 if (!inventory.CanEdit) await inventory.SyncAsync();
-                await inventory.ChangeAsync(HttpMethod.Post, "stock", new StockBatch(requestId, outgoing, queue.ToArray()), InventoryJson.Default.StockBatch);
+                await inventory.MoveStockAsync(new StockBatch(requestId, outgoing, queue.ToArray()));
                 await page.Navigation.PopAsync();
             }
             catch (SavedChangeException error) { await ErrorAsync(page, error); await page.Navigation.PopAsync(); }

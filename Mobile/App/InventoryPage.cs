@@ -202,6 +202,7 @@ public sealed partial class InventoryPage : ContentPage
         sync.IsEnabled = false;
         try
         {
+            if (inventory.IsStandalone) return;
             if (await inventory.ProfileAsync() is null) { await ShowSettingsAsync(); return; }
             status.Text = "Syncing inventory…";
             await inventory.SyncAsync();
@@ -222,7 +223,8 @@ public sealed partial class InventoryPage : ContentPage
         equipmentFilter.ItemsSource = new[] { "All equipment" }.Concat(machines.Select(item => item.DisplayName)).ToList();
         equipmentFilter.SelectedIndex = selected >= 0 && selected <= machines.Length ? selected : 0;
         var current = inventory.Snapshot;
-        status.Text = current is null
+        sync.IsVisible = !inventory.IsStandalone;
+        status.Text = inventory.IsStandalone ? "Standalone · Stored on this phone" : current is null
             ? inventory.ActiveServerName is string site ? $"{site} · No saved inventory" : "Open Settings to pair a server."
             : $"{inventory.ActiveServerName} · Synced {current.CapturedAtUtc.ToLocalTime():g} · {(inventory.CanEdit ? "Editing enabled" : "Lookup only")}";
         add.IsEnabled = receive.IsEnabled = issue.IsEnabled = inventory.CanEdit;
@@ -261,23 +263,33 @@ public sealed partial class InventoryPage : ContentPage
         {
             var servers = await inventory.ServersAsync();
             var message = Text("", 13, Muted);
+            var mode = new Picker { Title = "Inventory mode", TextColor = Ink,
+                ItemsSource = new[] { "Paired server", "Standalone" } };
             var selector = new Picker { Title = "No paired servers", TextColor = Ink };
             var bind = PrimaryButton("Mobile pairing");
-            var hint = Text("On the Windows server, open Settings → Bind phone and scan its QR code from the same network.", 13, Muted);
+            var rename = SecondaryButton("Edit server nickname");
+            var hint = Text("Scan a QR code from Settings → Bind phone on the Windows server.", 13, Muted);
+            var serverCard = Card(Stack(8, Text("Active server", 15, Ink, true), selector, rename, bind, hint));
+            var localHelp = Text("Inventory and stock history are stored on this phone.", 13, Muted);
             var page = FormPage("Settings", out var body,
-                Card(Stack(8, Text("Active server", 15, Ink, true), selector)),
-                message, Card(Stack(8, bind, hint)));
+                Card(Stack(8, Text("Inventory mode", 15, Ink, true), mode, localHelp)), serverCard, message);
 #if ANDROID && !PARTS_SHED_STORE
             var update = SecondaryButton("Check GitHub for updates");
             update.Clicked += async (_, _) => await CheckForMobileUpdateAsync(page, true);
             body.Children.Add(update);
 #endif
-            bool busy = false;
-            void ShowServers()
+            bool busy = true;
+            void ShowSettings()
             {
+                mode.SelectedIndex = servers.Standalone ? 1 : 0;
+                serverCard.IsVisible = !servers.Standalone;
+                localHelp.IsVisible = servers.Standalone;
                 selector.ItemsSource = servers.Servers.Select(server => server.Name).ToList();
                 selector.SelectedIndex = Array.FindIndex(servers.Servers, server => server.Id == servers.ActiveId);
-                selector.IsEnabled = !busy && servers.Servers.Length > 1;
+                mode.IsEnabled = bind.IsEnabled = true;
+                rename.IsEnabled = servers.Active is not null;
+                selector.IsEnabled = servers.Servers.Length > 1;
+                busy = false;
             }
 
             void RefreshSite()
@@ -288,66 +300,84 @@ public sealed partial class InventoryPage : ContentPage
                 Refresh();
             }
 
-            ShowServers();
+            async Task SettingsAction(Func<Task> action)
+            {
+                if (busy) return;
+                busy = true;
+                mode.IsEnabled = selector.IsEnabled = rename.IsEnabled = bind.IsEnabled = false;
+                message.Text = "";
+                try { await action(); }
+                catch (Exception error) { message.Text = error.Message; }
+                finally { ShowSettings(); }
+            }
+
+            async Task SyncSelectedServer()
+            {
+                if (servers.Standalone || servers.Active is null) return;
+                if (Connectivity.Current.NetworkAccess == NetworkAccess.None)
+                {
+                    message.Text = "Offline. Showing saved inventory when available.";
+                    return;
+                }
+                message.Text = $"Syncing {servers.Active.Name}…";
+                await inventory.SyncAsync();
+                message.Text = "";
+                Refresh();
+            }
+
+            ShowSettings();
+            mode.SelectedIndexChanged += async (_, _) =>
+            {
+                if (busy || mode.SelectedIndex < 0 || (mode.SelectedIndex == 1) == servers.Standalone) return;
+                var standalone = mode.SelectedIndex == 1;
+                await SettingsAction(async () =>
+                {
+                    await inventory.SetStandaloneAsync(standalone);
+                    servers = await inventory.ServersAsync();
+                    RefreshSite();
+                    await SyncSelectedServer();
+                });
+            };
+
             selector.SelectedIndexChanged += async (_, _) =>
             {
                 if (busy || selector.SelectedIndex < 0) return;
                 var selected = servers.Servers[selector.SelectedIndex];
                 if (selected.Id == servers.ActiveId) return;
-                busy = true;
-                bind.IsEnabled = selector.IsEnabled = false;
-                message.Text = "";
-                try
+                await SettingsAction(async () =>
                 {
                     await inventory.SelectServerAsync(selected.Id);
                     servers = await inventory.ServersAsync();
                     RefreshSite();
-                    if (Connectivity.Current.NetworkAccess != NetworkAccess.None)
-                    {
-                        message.Text = $"Syncing {selected.Name}…";
-                        await inventory.SyncAsync();
-                        message.Text = "";
-                        Refresh();
-                    }
-                    else message.Text = "Offline. Showing saved inventory when available.";
-                }
-                catch (Exception error) { message.Text = error.Message; }
-                finally
-                {
-                    ShowServers();
-                    busy = false;
-                    bind.IsEnabled = true;
-                    selector.IsEnabled = servers.Servers.Length > 1;
-                }
+                    await SyncSelectedServer();
+                });
             };
 
-            bind.Clicked += async (_, _) =>
+            rename.Clicked += async (_, _) => await SettingsAction(async () =>
             {
-                busy = true;
-                bind.IsEnabled = selector.IsEnabled = false;
-                try
-                {
-                    if (await ScanAsync(page) is not string code) return;
-                    var pairing = PairingProfile.Parse(code);
-                    var existing = servers.Servers.FirstOrDefault(server => server.Matches(pairing));
-                    var name = await page.DisplayPromptAsync("Name this server", "Choose a site name for this phone.",
-                        accept: "Pair", maxLength: 60, initialValue: existing?.Name ?? new Uri(pairing.Address).Host);
-                    if (name is null) return;
-                    message.Text = "Connecting to Parts Shed…";
-                    await inventory.PairAsync(pairing, name);
-                    servers = await inventory.ServersAsync();
-                    message.Text = $"Paired with {name.Trim()}.";
-                    RefreshSite();
-                }
-                catch (Exception error) { message.Text = error.Message; }
-                finally
-                {
-                    ShowServers();
-                    busy = false;
-                    bind.IsEnabled = true;
-                    selector.IsEnabled = servers.Servers.Length > 1;
-                }
-            };
+                if (servers.Active is not { } server) return;
+                var name = await page.DisplayPromptAsync("Edit server nickname", "This name is used only on this phone.",
+                    accept: "Save", maxLength: 60, initialValue: server.Name);
+                if (name is null) return;
+                await inventory.RenameServerAsync(server.Id, name);
+                servers = await inventory.ServersAsync();
+                Refresh();
+            });
+
+            bind.Clicked += async (_, _) => await SettingsAction(async () =>
+            {
+                if (await ScanAsync(page) is not string code) return;
+                var pairing = PairingProfile.Parse(code);
+                var existing = servers.Servers.FirstOrDefault(server => server.Matches(pairing));
+                var name = await page.DisplayPromptAsync("Name this server", "Choose a site nickname for this phone.",
+                    accept: "Pair", maxLength: 60, initialValue: existing?.Name ?? new Uri(pairing.Address).Host);
+                if (name is null) return;
+                message.Text = "Connecting to Parts Shed…";
+                await inventory.PairAsync(pairing, name);
+                servers = await inventory.ServersAsync();
+                message.Text = $"Paired with {name.Trim()}.";
+                RefreshSite();
+            });
             await Navigation.PushAsync(page);
         }
         catch (Exception error) { await ErrorAsync(this, error); }
@@ -399,7 +429,7 @@ public sealed partial class InventoryPage : ContentPage
             var edit = SecondaryButton("Edit part");
             var archive = SecondaryButton("Remove part");
             edit.Clicked += async (_, _) => { await page.Navigation.PopAsync(); await ShowPartEditorAsync(part); };
-            archive.Clicked += async (_, _) => await ArchiveAsync(page, archive, $"parts/{part.Id}", part.Number);
+            archive.Clicked += async (_, _) => await ArchiveAsync(page, archive, false, part.Id, part.Number);
             body.Children.Add(Stack(8, edit, archive));
         }
         await Navigation.PushAsync(page);
@@ -413,10 +443,10 @@ public sealed partial class InventoryPage : ContentPage
         return snapshot.Equipment.Where(item => ids.Contains(item.Id)).ToList();
     }
 
-    async Task ArchiveAsync(ContentPage page, Button action, string path, string displayName)
+    async Task ArchiveAsync(ContentPage page, Button action, bool equipment, int id, string displayName)
     {
         if (!await page.DisplayAlertAsync("Remove from active inventory?", $"{displayName} will be archived. Stock history will be kept.", "Remove", "Cancel")) return;
-        await ApplyAsync(page, action, () => inventory.ArchiveAsync(path));
+        await ApplyAsync(page, action, () => inventory.ArchiveAsync(equipment, id));
     }
 
     async Task ApplyAsync(ContentPage page, Button action, Func<Task> change)

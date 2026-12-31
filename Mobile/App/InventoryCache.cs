@@ -9,7 +9,9 @@ internal sealed record CachedSnapshot(string Source, InventorySnapshot Snapshot)
 internal sealed class InventoryCache(string path)
 {
     static InventoryCache() => SQLitePCL.Batteries_V2.Init();
-    readonly SQLiteAsyncConnection database = new(path);
+    readonly SQLiteAsyncConnection database = Open(path);
+
+    internal static SQLiteAsyncConnection Open(string path) => new(path);
 
     internal async Task<CachedSnapshot?> ReadAsync()
     {

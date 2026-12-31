@@ -50,8 +50,7 @@ public sealed partial class InventoryPage
             }
             var change = new PartChange(number.Text ?? "", description.Text ?? "", barcode.Text ?? "",
                 bin.Text ?? "", minimum, consumable.IsToggled, link.Text ?? "", selected.Order().ToArray());
-            await ApplyAsync(page, save,
-                () => inventory.ChangeAsync(HttpMethod.Put, $"parts/{part?.Id ?? 0}", change, InventoryJson.Default.PartChange));
+            await ApplyAsync(page, save, () => inventory.SavePartAsync(part?.Id ?? 0, change));
             if (part is null && onCreated is not null && !page.Navigation.NavigationStack.Contains(page))
             {
                 var added = inventory.Snapshot?.Parts.FirstOrDefault(item => string.Equals(item.Number, change.Number.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -102,11 +101,11 @@ public sealed partial class InventoryPage
             save, archive);
         save.IsVisible = canWrite;
         archive.IsVisible = canWrite && item is not null;
-        save.Clicked += async (_, _) => await ApplyAsync(page, save, () => inventory.ChangeAsync(HttpMethod.Put,
-            $"equipment/{item?.Id ?? 0}", new EquipmentChange(name.Text ?? "", make.Text ?? "", model.Text ?? ""), InventoryJson.Default.EquipmentChange));
+        save.Clicked += async (_, _) => await ApplyAsync(page, save, () => inventory.SaveEquipmentAsync(
+            item?.Id ?? 0, new EquipmentChange(name.Text ?? "", make.Text ?? "", model.Text ?? "")));
         archive.Clicked += async (_, _) =>
         {
-            if (item is not null) await ArchiveAsync(page, archive, $"equipment/{item.Id}", item.DisplayName);
+            if (item is not null) await ArchiveAsync(page, archive, true, item.Id, item.DisplayName);
         };
         await Navigation.PushAsync(page);
     }

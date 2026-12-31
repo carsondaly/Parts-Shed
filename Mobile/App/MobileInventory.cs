@@ -16,7 +16,7 @@ internal sealed record PairedServer(string Id, string Name, ServerProfile Profil
         ? pairing.CertificateSha256 is null && string.Equals(Profile.Address, pairing.Address, StringComparison.OrdinalIgnoreCase)
         : string.Equals(Profile.CertificateSha256, pairing.CertificateSha256, StringComparison.OrdinalIgnoreCase);
 }
-internal sealed record ServerSelection(PairedServer[] Servers, string? ActiveId)
+internal sealed record ServerSelection(PairedServer[] Servers, string? ActiveId, bool Standalone = false)
 {
     internal PairedServer? Active => Servers.FirstOrDefault(server => server.Id == ActiveId);
 }
@@ -26,6 +26,7 @@ internal sealed record ServiceError(string Message);
 [JsonSerializable(typeof(InventorySnapshot))]
 [JsonSerializable(typeof(ServerProfile))]
 [JsonSerializable(typeof(ServerSelection))]
+[JsonSerializable(typeof(StandaloneState))]
 [JsonSerializable(typeof(ServiceError))]
 [JsonSerializable(typeof(EquipmentChange))]
 [JsonSerializable(typeof(PartChange))]
@@ -39,19 +40,21 @@ public sealed class MobileInventory
     const string LegacyServerId = "legacy";
     readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
     readonly SemaphoreSlim requests = new(1, 1);
+    readonly StandaloneInventory standalone = new(Path.Combine(FileSystem.AppDataDirectory, "standalone-inventory.db3"));
     ServerSelection? selection;
     int serverChanges;
 
     internal InventorySnapshot? Snapshot { get; private set; }
     internal string? ActiveServerName => selection?.Active?.Name;
+    internal bool IsStandalone => selection?.Standalone == true;
     bool editorVerified;
-    internal bool CanEdit => Volatile.Read(ref serverChanges) == 0 && editorVerified &&
-        Connectivity.Current.NetworkAccess != NetworkAccess.None;
+    internal bool CanEdit => Volatile.Read(ref serverChanges) == 0 &&
+        (IsStandalone ? Snapshot is not null : editorVerified && Connectivity.Current.NetworkAccess != NetworkAccess.None);
 
     internal async Task LoadCacheAsync()
     {
         await requests.WaitAsync();
-        try { Snapshot = await ReadCacheAsync((await ReadSelectionAsync()).Active); }
+        try { Snapshot = await ReadWorkspaceAsync(await ReadSelectionAsync()); }
         finally { requests.Release(); }
     }
 
@@ -62,7 +65,11 @@ public sealed class MobileInventory
         finally { requests.Release(); }
     }
 
-    internal async Task<ServerProfile?> ProfileAsync() => (await ServersAsync()).Active?.Profile;
+    internal async Task<ServerProfile?> ProfileAsync()
+    {
+        var current = await ServersAsync();
+        return current.Standalone ? null : current.Active?.Profile;
+    }
 
     async Task<ServerSelection> ReadSelectionAsync()
     {
@@ -98,17 +105,30 @@ public sealed class MobileInventory
         return stored?.Source == server.Profile.Address ? stored.Snapshot : null;
     }
 
-    internal async Task SelectServerAsync(string id)
+    Task<InventorySnapshot?> ReadWorkspaceAsync(ServerSelection current) => current.Standalone
+        ? ReadStandaloneAsync() : ReadCacheAsync(current.Active);
+
+    async Task<InventorySnapshot?> ReadStandaloneAsync() => await standalone.ReadAsync();
+
+    internal Task SelectServerAsync(string id) => ChangeWorkspaceAsync(current =>
+        current.Servers.Any(server => server.Id == id)
+            ? current with { ActiveId = id, Standalone = false }
+            : throw new InvalidOperationException("This server is no longer available."));
+
+    internal Task SetStandaloneAsync(bool enabled) =>
+        ChangeWorkspaceAsync(current => current with { Standalone = enabled });
+
+    async Task ChangeWorkspaceAsync(Func<ServerSelection, ServerSelection> change)
     {
         Interlocked.Increment(ref serverChanges);
         await requests.WaitAsync();
         try
         {
             var current = await ReadSelectionAsync();
-            if (current.ActiveId == id) return;
-            var selected = current.Servers.First(server => server.Id == id);
-            var cached = await ReadCacheAsync(selected);
-            await SaveSelectionAsync(current with { ActiveId = id });
+            var updated = change(current);
+            if (current == updated) return;
+            var cached = await ReadWorkspaceAsync(updated);
+            await SaveSelectionAsync(updated);
             Snapshot = cached;
             editorVerified = false;
         }
@@ -119,10 +139,32 @@ public sealed class MobileInventory
         }
     }
 
+    internal async Task RenameServerAsync(string id, string name)
+    {
+        name = name.Trim();
+        await requests.WaitAsync();
+        try
+        {
+            var current = await ReadSelectionAsync();
+            ValidateName(current, id, name);
+            await SaveSelectionAsync(current with
+            {
+                Servers = current.Servers.Select(server => server.Id == id ? server with { Name = name } : server).ToArray()
+            });
+        }
+        finally { requests.Release(); }
+    }
+
+    static void ValidateName(ServerSelection current, string id, string name)
+    {
+        if (name.Length is < 1 or > 60) throw new InvalidOperationException("Enter a server nickname of up to 60 characters.");
+        if (current.Servers.Any(server => server.Id != id && string.Equals(server.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Another server already uses that nickname.");
+    }
+
     internal async Task PairAsync(PairingProfile pairing, string name)
     {
         name = name.Trim();
-        if (name.Length == 0) throw new InvalidOperationException("Enter a name for this server.");
         Interlocked.Increment(ref serverChanges);
         await requests.WaitAsync();
         try
@@ -130,8 +172,7 @@ public sealed class MobileInventory
             var current = await ReadSelectionAsync();
             var existing = current.Servers.FirstOrDefault(server => server.Matches(pairing));
             var id = existing?.Id ?? Guid.NewGuid().ToString("N");
-            if (current.Servers.Any(server => server.Id != id && string.Equals(server.Name, name, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("Another server already uses that name.");
+            ValidateName(current, id, name);
 
             var profile = new ServerProfile(pairing.Address, pairing.EditKey ?? pairing.AccessKey, pairing.CertificateSha256);
             var paired = new PairedServer(id, name, profile);
@@ -155,30 +196,58 @@ public sealed class MobileInventory
         await requests.WaitAsync();
         try
         {
-            var server = (await ReadSelectionAsync()).Active ?? throw new InvalidOperationException("Pair a server in Settings first.");
+            var current = await ReadSelectionAsync();
+            if (current.Standalone)
+            {
+                SetSnapshot(await standalone.ReadAsync());
+                return;
+            }
+            var server = current.Active ?? throw new InvalidOperationException("Pair a server in Settings first.");
             await DownloadAsync(server);
         }
         catch { editorVerified = false; throw; }
         finally { requests.Release(); }
     }
 
-    internal async Task ChangeAsync<T>(HttpMethod method, string path, T value, JsonTypeInfo<T> json)
+    internal Task SavePartAsync(int id, PartChange value) =>
+        ChangeAsync(HttpMethod.Put, $"parts/{id}", value, InventoryJson.Default.PartChange,
+            local => StandaloneInventory.SavePart(local, id, value));
+
+    internal Task SaveEquipmentAsync(int id, EquipmentChange value) =>
+        ChangeAsync(HttpMethod.Put, $"equipment/{id}", value, InventoryJson.Default.EquipmentChange,
+            local => StandaloneInventory.SaveEquipment(local, id, value));
+
+    internal Task MoveStockAsync(StockBatch value) =>
+        ChangeAsync(HttpMethod.Post, "stock", value, InventoryJson.Default.StockBatch,
+            local => StandaloneInventory.MoveStock(local, value));
+
+    internal Task ArchiveAsync(bool equipment, int id) =>
+        SendChangeAsync(HttpMethod.Delete, $"{(equipment ? "equipment" : "parts")}/{id}", null,
+            local => StandaloneInventory.Archive(local, equipment, id));
+
+    async Task ChangeAsync<T>(HttpMethod method, string path, T value, JsonTypeInfo<T> json,
+        Func<StandaloneState, StandaloneState> localChange)
     {
         using var content = JsonContent.Create(value, json);
-        await SendChangeAsync(method, path, content);
+        await SendChangeAsync(method, path, content, localChange);
     }
 
-    internal Task ArchiveAsync(string path) => SendChangeAsync(HttpMethod.Delete, path, null);
-
-    internal async Task SendChangeAsync(HttpMethod method, string path, HttpContent? body)
+    async Task SendChangeAsync(HttpMethod method, string path, HttpContent? body, Func<StandaloneState, StandaloneState> localChange)
     {
-        var expectedSite = selection?.ActiveId;
+        var expected = selection;
         await requests.WaitAsync();
         try
         {
-            if (!CanEdit) throw new InvalidOperationException("Sync with an editor key before making changes.");
-            var server = (await ReadSelectionAsync()).Active ?? throw new InvalidOperationException("Pair a server in Settings first.");
-            if (server.Id != expectedSite) throw new InvalidOperationException("The active server changed. Reopen the item on the active server.");
+            var current = await ReadSelectionAsync();
+            if (expected?.ActiveId != current.ActiveId || expected?.Standalone != current.Standalone)
+                throw new InvalidOperationException("The active inventory changed. Reopen the item before making changes.");
+            if (!CanEdit) throw new InvalidOperationException("This inventory is currently read-only.");
+            if (current.Standalone)
+            {
+                SetSnapshot(await standalone.WriteAsync(localChange));
+                return;
+            }
+            var server = current.Active ?? throw new InvalidOperationException("Pair a server in Settings first.");
             using (var response = await SendAsync(server.Profile, method, path, body))
                 await EnsureSuccessAsync(response);
             try { await DownloadAsync(server); }

@@ -12,7 +12,7 @@ The Android app connects to the mobile server bundled with the Primary Windows i
 - Receive or use stock in batches, choose quantities, and assign usage to compatible equipment. Repeated scans add units. Receipts can register a new catalog part before adding it to a batch. A batch that exceeds available stock is rolled back in full.
 - View Consumables and Stock History reports and print through Android's print dialog.
 
-Android is the supported target for this first build. The shared records and MAUI pages are structured for an iOS target, which still needs Mac/Xcode validation. Standalone editing, backup and restore, and mobile app distribution and updates remain future work. Use a Viewer key for phones that only need lookup.
+Android is the supported target. The iOS target still needs Mac/Xcode validation. Use a Viewer key for phones that only need lookup.
 
 ## Build and preview on Windows
 
@@ -31,13 +31,19 @@ Omit **-EnableEditing** to preview lookup only. The script generates new keys ea
 
 ## Bind with one QR code (server mode)
 
-Server mode connects the phone to the server computer. Standalone mode, planned for a later build, does not use a QR code.
+Server mode connects the phone to the server computer. Standalone mode uses the phone’s own inventory.
 
 1. On the Windows server, run **Parts-Shed-Windows-Setup.exe** and select **Server**. Setup starts the mobile server and configures access on the local network.
 2. In Windows Parts Shed, open **Settings → Bind phone**. The QR code appears automatically. Select **Allow this phone to change inventory** for editing access.
 3. With Android on the same network, open **Settings → Mobile pairing** and scan. The app saves the verified connection and syncs.
 
 Name each server after scanning so you can recognize its site. Pairing activates that server. Use **Active server** at the top of **Settings** to switch sites. Each site keeps its own saved inventory for offline lookup, and editing becomes available after a successful sync with that site's editing permissions.
+
+To change a name, select the server and tap **Edit server nickname**. The nickname is saved on this phone.
+
+## Standalone inventory
+
+Open **Settings → Inventory mode → Standalone**. Add parts and equipment, scan barcodes, use or receive stock, and view reports without an internet connection. Standalone inventory starts empty and saves to a separate SQLite database on the phone. To return to your paired inventory, choose **Paired server** in Settings. Each mode reopens its own inventory.
 
 The QR code includes the information required to authenticate the phone and verify the Windows host. Show it only to the intended user.
 
@@ -50,5 +56,3 @@ For future store distribution, build Android with **-p:PartsShedDistributionChan
 ## Future targets
 
 The Android project can include the iOS target with **-p:IncludeIos=true** on a Mac with the compatible Xcode and .NET MAUI iOS workloads. Plan to verify local-network permissions, scanning, signing, and print/export on actual iPhones.
-
-Standalone mode should use a separate editable SQLite inventory and its own stock ledger. Keep that database separate from the server cache so a sync cannot replace a standalone inventory.
